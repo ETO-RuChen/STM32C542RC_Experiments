@@ -6,6 +6,9 @@
 #include "app_mode.h"
 #include "stm32_hal.h"
 
+/* 上板可先看 g_dma_graph 的三个数：node_count 应为 8、starts 应保持 1、error_count 应为 0。
+ * 再按 B1，relinks 记录成功提交的改链请求；新环是否已到达，看串口的 [ALARM] / [NORMAL]。 */
+
 /** 单通道 DMA 图的构建、运行、改链和首个错误现场。 */
 typedef struct
 {
@@ -34,7 +37,8 @@ extern volatile dma_graph_diagnostics_t g_dma_graph;
 void dma_graph_build(void);
 /** 启动唯一的 LPDMA 通道、TIM2 更新请求和 PWM 输出。 */
 void dma_graph_start(void);
-/** 在图运行期间修改 N6/A2 的 CLLR 后继，使硬件最终收敛到目标环。 */
+/** true 表示目标环的两个链接字已提交，不代表硬件已经运行到该环；
+ *  未启动或 mode 非法时返回 false，不改节点。 */
 bool dma_graph_request_mode(app_mode_t mode);
 /** HAL 清通道前保存第一个 DTE/ULE/USE 错误的寄存器现场。 */
 void dma_graph_capture_error(hal_dma_handle_t *hdma);

@@ -1,7 +1,7 @@
 /**
   ******************************************************************************
   * file           : app_uart_demo.h
-  * brief          : UART communication demo interface.
+  * brief          : 串口测评的两个入口：启动时初始化一次，随后在主循环持续处理结果。
   ******************************************************************************
   */
 
@@ -22,14 +22,15 @@ extern "C" {
 /* Exported functions ------------------------------------------------------- */
 
 /**
-  * brief:  初始化串口通信实验。
-  * retval: SYSTEM_OK 表示初始化成功，否则表示初始化失败
+  * @brief  在 mx_system_init() 成功后调用，启用串口打印并启动第一次 DMA 接收。
+  * @retval SYSTEM_OK 接收已启动；仅看到启动横幅，并不代表已经成功接收数据。
+  * @retval SYSTEM_PERIPHERAL_ERROR 未取得 USART2 句柄、标准输出初始化失败或接收未能启动。
   */
 system_status_t App_UartDemo_Init(void);
 
 /**
-  * brief:  串口通信实验主循环任务，需要在 while(1) 中持续调用。
-  * retval: None
+  * @brief  放在主循环中调用，不要放进中断。没有接收或错误事件时直接返回；
+  *         有事件时处理诊断输出、回显和重新接收，所以它不是一个随时立即返回的接口。
   */
 void App_UartDemo_Process(void);
 

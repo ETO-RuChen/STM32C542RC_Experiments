@@ -8,11 +8,14 @@
 
 #define STOP_DELAY_MS 3000U
 
+/* 回调写、前台读：标志只记本轮是否见过按键边沿，计数则自初始化起一直累加。 */
 static volatile uint8_t g_WakeupKeyPressed;
 static volatile uint32_t g_WakeupCount;
 
 static void App_LowPowerDemo_Exti13Callback(hal_exti_handle_t *hexti, hal_exti_trigger_t trigger)
 {
+  /* PC13 的 EXTI13 配置为上升沿；它表示低到高，不一定是按下的瞬间。本回调仅记录事件。
+   * 倒计时期间的边沿、按键抖动也可能增加计数，不能把 count 当作按键次数或 STOP1 次数。 */
   if ((hexti == mx_gpio_default_exti13_gethandle()) && (trigger == HAL_EXTI_TRIGGER_RISING))
   {
     g_WakeupKeyPressed = 1U;
@@ -44,6 +47,7 @@ static const char *mode_name(hal_pwr_system_mode_t mode)
 
 system_status_t App_LowPowerDemo_Init(void)
 {
+  /* 日志走 USART2（115200、8-N-1）；EXTI13 已由生成代码初始化，这里只给其句柄绑定回调。 */
   if (mx_basic_stdio_init() != SYSTEM_OK)
   {
     return SYSTEM_PERIPHERAL_ERROR;
@@ -63,25 +67,35 @@ system_status_t App_LowPowerDemo_Init(void)
 
 void App_LowPowerDemo_Process(void)
 {
+  /* 入睡前：PA5 慢闪 3 组，每组亮、灭各 200 ms，最后保持熄灭。
+   * “3000 ms”只指打印后的倒计时；随后保留原测评的 100 ms 串口收尾时间。 */
   blink_led(3U, 200U);
   printf("[LOW_POWER] Enter STOP1 after %lu ms...\r\n", (unsigned long)STOP_DELAY_MS);
   HAL_Delay(STOP_DELAY_MS);
   HAL_Delay(100U);
 
+  /* 先清上轮的 PWR 模式标志，再暂停 SysTick 中断，避免周期 tick 干扰本次 WFI。 */
   HAL_PWR_CleanPreviousSystemPowerMode();
   HAL_SuspendTick();
+  /* PRIMASK 暂缓执行中断处理程序，并未关闭 NVIC 中的 EXTI13。若按键恰在清标志与 WFI 之间
+   * 到来，其中断会保持 pending（待处理），使 WFI 不再等待；若在睡眠时到来，则能唤醒 CPU。
+   * 这样不会出现“回调刚执行完，程序才睡下去，还要再按一次”的窗口。 */
   __disable_irq();
   g_WakeupKeyPressed = 0U;
   HAL_PWR_EnterStopMode(HAL_PWR_LOW_PWR_MODE_WFI, HAL_PWR_STOP1_MODE);
+  /* WFI 返回后先放行待处理的回调，再恢复 HAL 时间基准，供下面 RCC 等待时钟稳定时判断超时。 */
   __enable_irq();
   HAL_ResumeTick();
 
+  /* 退出 STOP1 不等于恢复了原主频。重新配置 HSE/PSI 到 144 MHz，再打印结果、按正常节拍闪灯。 */
   if (mx_rcc_init() != SYSTEM_OK)
   {
     printf("[LOW_POWER] RCC restore failed after STOP1.\r\n");
     return;
   }
 
+  /* mode 来自本轮的 PWR 硬件标志；key_flag=1 只表示清标志后观察到了按键边沿，并不证明
+   * 按键是唯一唤醒源。末尾快闪 6 组（亮灭各 80 ms）表明前台继续运行；这些都不是电流测量。 */
   hal_pwr_system_mode_t previous_mode = HAL_PWR_GetPreviousSystemPowerMode();
   HAL_PWR_CleanPreviousSystemPowerMode();
   printf("[LOW_POWER] Wakeup from %s, count=%lu, key_flag=%u.\r\n",
