@@ -36,13 +36,10 @@ cube cmake --build --preset debug_GCC_NUCLEO-C542RC
 
 | 路径 | 职责 |
 | --- | --- |
-| `App/app_main.c` | 初始化检查、启动 DMA 图、低功耗等待和按键模式请求 |
-| `App/app_diagnostics.c` | 初始化失败分类和 DMA 错误现场保存 |
-| `BSP/bsp_button.c` | PC13 EXTI 和 TIM6 按键消抖 |
-| `BSP/bsp_led.c` | 启动 TIM2 PWM 输出 |
-| `Drivers_App/dma_graph.c` | 8 个 DMA 节点、队列和运行时改链 |
+| `App/app_main.c` | 启动 DMA 图、等待中断，处理 PC13/EXTI、TIM6 消抖和模式请求 |
+| `App/app_diagnostics.c` | 初始化失败分类、DMA 错误采集入口和故障停机 |
+| `Drivers_App/dma_graph.c` | 8 个节点的日志、PWM 数据源、两个环及其启动和切换 |
 | `Drivers_App/pwm_waveform.c` | 呼吸灯和报警闪烁查找表 |
-| `Drivers_App/logger_dma.c` | DMA 使用的日志字符串 |
 | `Config/app_config.h` | 时钟、PWM、波形和消抖参数 |
 
 生成的 HAL、CMSIS、启动文件和链接文件位于 `generated/`、`arch/`、`stm32c5xx_dfp/`、`stm32c5xx_drivers/`、`utilities/` 和 `user_modifiable/`，不要手动删除。

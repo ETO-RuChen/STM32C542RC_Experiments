@@ -68,7 +68,7 @@ mx_system_init()
 ## 6. HAL2 调用关系
 
 ```text
-应用：app_led_update()
+应用：main() 主循环按翻转间隔调用 led_toggle()
   -> part driver：led_toggle(LED_0)
   -> 生成映射：LED_0_GPIO_PORT / LED_0_PIN
   -> HAL2：HAL_GPIO_TogglePin()

@@ -37,8 +37,10 @@ main()
        -> printf 启动横幅
        -> HAL_UART_ReceiveToIdle_DMA_Opt(..., 64 bytes, ...)
   -> while (1)
-       -> App_UartProcessReceivedFrame()
-       -> App_UartProcessError()
+       -> App_UartDemo_Process()
+            -> 没有接收帧或错误就返回
+            -> 等上次 DMA 回显结束，再处理错误或打印本帧并启动 DMA 回显
+            -> 重新启动 Receive-to-Idle，等待下一帧
 ```
 
 接收事件路径：
@@ -56,7 +58,7 @@ USART2 空闲事件或 DMA 接收完成
        -> 重新启动 Receive-to-Idle
 ```
 
-发送完成后，`HAL_UART_TxCpltCallback()` 清除 `g_UartTxDmaBusy`。错误回调只设置错误标志，主循环负责打印并尝试重启接收。
+发送完成后，`HAL_UART_TxCpltCallback()` 清除 `g_UartTxDmaBusy`。错误回调只记状态，不打印；接收出错时，若上一次回显仍在发送，不会提前复用发送缓冲区。
 
 ## 4. 为什么回调里不 printf
 
@@ -74,7 +76,7 @@ UART/DMA 回调在中断上下文运行。若在回调中直接 `printf`：
 - `mx_basic_stdio_init()` 把普通 `printf` 输出绑定到 USART2。
 - 启动横幅、ASCII/HEX 分析行使用 basic stdio。
 - `Echo by DMA: ...` 使用 `HAL_UART_Transmit_DMA()`。
-- 开始新的前台打印前，`App_UartWaitTxDmaDone()` 会等待上一次 DMA TX 完成，避免两条发送路径同时使用 USART2。
+- 开始新的前台打印前，`App_UartWaitTxDmaDone()` 会等待上一次 DMA TX 完成。超过 1 秒仍未完成则终止该次发送、打印超时提示，再使用 USART2。
 
 这是一份教学演示，不是高吞吐串口协议。持续无间隔地发送大量数据时，在主循环打印和重启 RX 的窗口内可能丢字节。正式协议通常需要循环 DMA 缓冲、队列或双缓冲，并定义明确的帧边界。
 

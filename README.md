@@ -21,17 +21,17 @@
 
 通常只需用一根支持数据传输的 USB 线连接板载 ST-LINK 接口，就能同时获得供电、SWD 和虚拟串口。
 
-## 2. 实验一览
+## 2. 上板测评速查
 
-| 编号 | 实验 | 学习重点 | 可观察结果 |
+| 编号 | 应用代码（从这里读） | 怎么测 | 看什么结果 |
 | --- | --- | --- | --- |
-| 01 | [LED 与按键](01_LED_Button/README.md) | GPIO、轮询、软件去抖、part driver | 松开 B1 时 LED 慢闪，按住时快闪 |
-| 02 | [UART 与 DMA](02_UART/README.md) | `printf`、Receive-to-Idle、DMA 收发、回调 | 输入数据后显示 ASCII/HEX 并 DMA 回显 |
-| 03 | [TIM6 定时中断](03_TIM/README.md) | 定时器、NVIC、中断回调、`WFI` | TIM6 每 0.5 s 翻转一次 LED |
-| 04 | [STOP1 低功耗](04_LowPower/README.md) | STOP1、EXTI 唤醒、SysTick、时钟恢复 | 休眠后由 B1 唤醒，串口打印次数 |
-| 05 | [LPDMA 链表](05_DMA_List/README.md) | linked-list DMA、硬件执行图、运行时改链 | DMA 自主驱动呼吸灯/报警灯和 UART 日志 |
+| 01 | [LED 与按键](01_LED_Button/01_LED_Button_cmake/main.c) | 松开、按住、再松开 B1 | PA5 的**翻转间隔**依次约为 500、100、500 ms；完整亮灭周期是间隔的两倍。 |
+| 02 | [UART DMA 收发](02_UART/02_UART_cmake/app_uart_demo.c) | 从虚拟串口发送 `Hi` 加 CRLF | 事件行报告 4 字节，ASCII 为 `Hi..`，HEX 为 `48 69 0D 0A`；`Echo by DMA:` 后是原始字节。 |
+| 03 | [TIM6 中断](03_TIM/03_TIM_cmake/app_timer_toggle.c) | 让固件连续运行，示波器观察 PA5，或在调试器观察 `g_Tim6UpdateCount` | PA5 每 0.5 s 翻转一次；计数每秒增加 2。 |
+| 04 | [STOP1 唤醒](04_LowPower/04_LowPower_cmake/app_low_power_demo.c) | 等待进入 STOP1 后，按下并松开 B1 | 串口报告上次模式 `STOP1`、上升沿计数和 `key_flag=1`，PA5 快闪；这不是电流测量。 |
+| 05 | [LPDMA 链表](05_DMA_List/05_DMA_List_cmake/Drivers_App/dma_graph.c) | 先观察呼吸灯和串口，再按两次 B1，两次之间等待模式切换 | 链表在节点边界从正常环切到报警环，再切回；日志出现 `[ALARM] Active` 后恢复 `[NORMAL] Cycle Start`，`g_dma_graph.starts` 始终为 1。 |
 
-学习顺序不是强制的，但 05 同时使用 DMA、TIM、UART、EXTI、HAL/LL 和直接寄存器访问，最好在掌握 01～04 后再读。
+五项要分别烧录。02、04、05 共用板载 ST-LINK 虚拟串口，终端统一设为 **115200、8-N-1、无流控**。
 
 ## 3. 仓库布局
 
@@ -56,7 +56,7 @@ STM32C542RC_Experiments/
         └── README.md                 DMA 实验简要说明
 ```
 
-每个实验的 `.ioc2` 是硬件配置源，`*_cmake/` 是导出的源码工程。修改引脚、时钟、DMA 请求或外设参数时，优先修改 `.ioc2` 并重新生成；修改应用行为时，主要编辑 `main.c`、`app_*.c`，以及 05 的 `App/`、`BSP/`、`Config/`、`Drivers_App/`。
+每个实验的 `.ioc2` 是硬件配置源，`*_cmake/` 是导出的源码工程。修改引脚、时钟、DMA 请求或外设参数时，优先修改 `.ioc2` 并重新生成；本次测评逻辑位于 01 的 `main.c` 应用段、02～04 的 `app_*.c`，以及 05 的 `App/`、`Config/` 和 `Drivers_App/`。
 
 ## 4. 最短构建流程
 
@@ -131,7 +131,7 @@ HAL2 生成代码常把外设句柄设为 `static`，应用不直接访问全局
 | --- | --- |
 | 引脚、时钟、外设、DMA、NVIC | `.ioc2`，然后用 CubeMX2 重新生成 |
 | 主循环和业务状态机 | `main.c`、`app_*.c`、05 的 `App/` |
-| 板级 LED/按键/串口封装 | 05 的 `BSP/` |
+| 05 的按键改链、LED 和串口数据 | `App/app_main.c` 处理按键；`Drivers_App/dma_graph.c` 定义 UART/PWM 节点 |
 | 应用常量 | 05 的 `Config/` 或应用源文件中的宏 |
 | 新增应用源文件 | 根 `CMakeLists.txt` 的 `target_sources()` |
 | HAL/CMSIS/芯片包 | 原则上不直接修改，先在应用层封装 |

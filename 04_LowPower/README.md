@@ -30,17 +30,16 @@
 
 ```text
 App_LowPowerDemo_Process()
-  -> PA5 慢闪 3 组（每次亮/灭各 200 ms）
+  -> PA5 慢闪 3 组（每次亮/灭各 200 ms，最后熄灭）
   -> 打印“3000 ms 后进入 STOP1”
   -> HAL_Delay(3000)
-  -> PA5 关闭
-  -> 清软件按键标志
-  -> 等待 UART 排空 100 ms
+  -> 保留原实验的 100 ms 串口收尾时间
   -> 清 previous power mode 标志
   -> HAL_SuspendTick()
+  -> 屏蔽中断回调，清本轮按键标志
   -> HAL_PWR_EnterStopMode(WFI, STOP1)
        CPU 在此等待可用中断
-  -> EXTI13 或其他中断唤醒
+  -> EXTI13 或其他中断唤醒，重新允许中断回调
   -> HAL_ResumeTick()
   -> mx_rcc_init() 恢复 144 MHz 时钟
   -> 读取并清除 previous power mode
@@ -49,7 +48,7 @@ App_LowPowerDemo_Process()
   -> 下一轮
 ```
 
-代码会循环执行，所以每次唤醒和提示结束后，又会准备进入下一次 STOP1。
+一次 `App_LowPowerDemo_Process()` 对应一轮测评。进入 STOP1 前用 `__disable_irq()` 暂缓执行中断处理程序，并不禁用 NVIC 中的 EXTI13 唤醒源：已使能的中断变为 pending 时仍能唤醒 Cortex-M33 的 `WFI`。即使边沿刚好发生在清标志与 `WFI` 之间，也会在 `__enable_irq()` 后交给回调，不必再按第二次键。
 
 ## 4. EXTI 中断路径
 
@@ -78,7 +77,7 @@ PC13 上升沿
        -> g_WakeupCount++
 ```
 
-回调不执行 `printf`、`HAL_Delay` 或时钟恢复，因为刚离开 STOP1 时外设时钟状态还需要前台统一处理。
+`count` 统计所有 EXTI13 上升沿，包括倒计时期间的按键或触点抖动，不是 STOP1 的进入次数。`key_flag` 表示本轮清标志后、读取结果前观察到了按键边沿；判断是否进过 STOP1 看硬件返回的模式。回调只记录事件，不打印、不延时，也不恢复时钟。
 
 ## 5. 为什么要暂停 SysTick
 

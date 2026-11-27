@@ -6,10 +6,9 @@
 
 详细说明和构建命令见 [05_DMA_List_cmake/README.md](05_DMA_List_cmake/README.md)。
 
-核心文件：
+按以下顺序读这四个手写源文件即可：
 
-- `App/app_main.c`：启动应用并进入 `WFI`。
-- `BSP/bsp_button.c`：按键 EXTI 和 40 ms 消抖。
-- `Drivers_App/dma_graph.c`：构建 8 个节点并运行时改链。
-- `Drivers_App/pwm_waveform.c`：生成 PWM 占空比波形表。
-- `Drivers_App/logger_dma.c`：提供 DMA 串口日志数据。
+- [app_main.c](05_DMA_List_cmake/App/app_main.c)：启动 DMA、进入 `WFI`；B1 通过 40 ms 消抖后请求切换模式。
+- [dma_graph.c](05_DMA_List_cmake/Drivers_App/dma_graph.c)：按执行顺序列出 8 个节点和各自的串口文本，修改 N6/A2 的后继即可切换环。
+- [pwm_waveform.c](05_DMA_List_cmake/Drivers_App/pwm_waveform.c)：生成渐亮、渐暗和报警三张占空比表。
+- [app_diagnostics.c](05_DMA_List_cmake/App/app_diagnostics.c)：初始化或 DMA 出错时保留首个故障现场。

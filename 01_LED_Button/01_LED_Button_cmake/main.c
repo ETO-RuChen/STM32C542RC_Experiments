@@ -28,9 +28,7 @@
 /* 私有宏 --------------------------------------------------------------------*/
 /* 私有变量 ------------------------------------------------------------------*/
 /* 私有函数声明 --------------------------------------------------------------*/
-static void app_delay_ms(uint32_t delay_ms);
 static button_state_t app_button_get_debounced_state(button_t *button);
-static void app_led_update(button_state_t button_state);
 
 /**
   * @brief  应用程序入口。
@@ -48,6 +46,7 @@ int main(void)
   else
   {
     button_t *button = mx_button_0_getobject();
+    uint32_t blink_elapsed_ms = 0u;
 
     if (button_init(button, BUTTON_0) != BUTTON_OK)
     {
@@ -59,21 +58,19 @@ int main(void)
     while (1)
     {
       const button_state_t button_state = app_button_get_debounced_state(button);
+      const uint32_t interval_ms =
+        (button_state == BUTTON_PRESSED) ? LED_BLINK_PRESSED_MS : LED_BLINK_NORMAL_MS;
 
-      app_led_update(button_state);
-      app_delay_ms(APP_TASK_PERIOD_MS);
+      blink_elapsed_ms += APP_TASK_PERIOD_MS;
+      if (blink_elapsed_ms >= interval_ms)
+      {
+        led_toggle(LED_0);
+        blink_elapsed_ms = 0u;
+      }
+      HAL_Delay(APP_TASK_PERIOD_MS);
     }
   }
 } /* end main */
-
-/**
-  * @brief 应用层毫秒延时封装。
-  * @param delay_ms 延时时间，单位 ms。
-  */
-static void app_delay_ms(uint32_t delay_ms)
-{
-  HAL_Delay(delay_ms);
-}
 
 /**
   * @brief 通过生成的 Button part driver 读取 BUTTON_0，并做软件去抖。
@@ -103,23 +100,4 @@ static button_state_t app_button_get_debounced_state(button_t *button)
   }
 
   return stable_state;
-}
-
-/**
-  * @brief 通过生成的 LED part driver 控制 LED_0 闪烁。
-  * @param button_state 去抖后的按键状态，用于选择 LED 闪烁速度。
-  */
-static void app_led_update(button_state_t button_state)
-{
-  static uint32_t blink_elapsed_ms = 0u;
-  const uint32_t blink_period_ms =
-    (button_state == BUTTON_PRESSED) ? LED_BLINK_PRESSED_MS : LED_BLINK_NORMAL_MS;
-
-  blink_elapsed_ms += APP_TASK_PERIOD_MS;
-
-  if (blink_elapsed_ms >= blink_period_ms)
-  {
-    blink_elapsed_ms = 0u;
-    led_toggle(LED_0);
-  }
 }

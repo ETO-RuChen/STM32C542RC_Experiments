@@ -8,12 +8,11 @@
 #include "dma_graph.h"
 #include "app_main.h"
 #include "app_config.h"
-#include "bsp_led.h"
 #include "pwm_waveform.h"
-#include "logger_dma.h"
 #include "mx_tim2.h"
 #include "stm32c5xx_ll_tim.h"
 #include "stm32c5xx_ll_usart.h"
+#include <string.h>
 
 volatile dma_graph_diagnostics_t g_dma_graph;
 
@@ -56,14 +55,18 @@ static void graph_error(hal_dma_handle_t *hdma)
   app_fault(APP_FAULT_DMA_RUNTIME, g_dma_graph.error_codes);
 }
 
-static void build_node(uint32_t index, uint32_t source, uint32_t destination,
-                       uint32_t size, bool timer, bool fixed_source)
+typedef enum { UART_LOG, PWM_SAMPLES, DARK_HOLD } node_kind_t;
+
+static void build_node(uint32_t index, node_kind_t kind, const void *data, uint32_t size)
 {
   /* 每个节点带完整传输配置，因此同一通道能在节点边界切换 UART/TIM request。 */
   hal_dma_node_config_t config = {0};
+  const bool timer = kind != UART_LOG;
+  const uint32_t source = (uint32_t)data;
+  const uint32_t destination = timer ? (uint32_t)&TIM2->CCR1 : (uint32_t)&USART2->TDR;
   config.xfer.request = timer ? HAL_LPDMA1_REQUEST_TIM2_UPD : HAL_LPDMA1_REQUEST_USART2_TX;
   config.xfer.direction = HAL_DMA_DIRECTION_MEMORY_TO_PERIPH;
-  config.xfer.src_inc = fixed_source ? HAL_DMA_SRC_ADDR_FIXED : HAL_DMA_SRC_ADDR_INCREMENTED;
+  config.xfer.src_inc = kind == DARK_HOLD ? HAL_DMA_SRC_ADDR_FIXED : HAL_DMA_SRC_ADDR_INCREMENTED;
   config.xfer.dest_inc = HAL_DMA_DEST_ADDR_FIXED;
   config.xfer.src_data_width = timer ? HAL_DMA_SRC_DATA_WIDTH_WORD : HAL_DMA_SRC_DATA_WIDTH_BYTE;
   config.xfer.dest_data_width = timer ? HAL_DMA_DEST_DATA_WIDTH_WORD : HAL_DMA_DEST_DATA_WIDTH_BYTE;
@@ -87,17 +90,19 @@ static void build_node(uint32_t index, uint32_t source, uint32_t destination,
                     HAL_DMA_NODE_LINEAR_ADDRESSING), APP_FAULT_NODE_BUILD);
 }
 
-static void timer_node(uint32_t index, pwm_waveform_t waveform)
+static void uart_node(uint32_t index, const char *text)
 {
-  build_node(index, (uint32_t)waveform.samples, (uint32_t)&TIM2->CCR1,
-             waveform.count * sizeof(uint32_t), true, false);
+  build_node(index, UART_LOG, text, strlen(text));
 }
 
-static void uart_node(uint32_t index, logger_dma_id_t log)
+static void build_ring(hal_q_t *queue, uint32_t first, uint32_t last)
 {
-  logger_dma_buffer_t buffer = logger_dma_get(log);
-  build_node(index, (uint32_t)buffer.text, (uint32_t)&USART2->TDR,
-             buffer.size_byte, false, false);
+  app_check_status(HAL_Q_Init(queue, &HAL_DMA_LinearAddressing_DescOps), APP_FAULT_QUEUE_BUILD);
+  for (uint32_t index = first; index <= last; ++index)
+  {
+    app_check_status(HAL_Q_InsertNode_Tail(queue, &nodes[index]), APP_FAULT_QUEUE_BUILD);
+  }
+  app_check_status(HAL_Q_SetCircularLinkQ_Head(queue), APP_FAULT_QUEUE_BUILD);
 }
 
 void dma_graph_build(void)
@@ -125,30 +130,19 @@ void dma_graph_build(void)
                     APP_FAULT_DMA_CONFIG);
   app_check_status(HAL_DMA_RegisterXferErrorCallback(graph_dma, graph_error), APP_FAULT_DMA_CONFIG);
 
-  timer_node(N2, pwm_waveform_up());
-  timer_node(N4, pwm_waveform_down());
-  uart_node(N1, LOG_CYCLE_START);
-  uart_node(N3, LOG_LED_MAX);
-  uart_node(N5, LOG_CYCLE_DONE);
-  build_node(N6, (uint32_t)&dark_zero, (uint32_t)&TIM2->CCR1,
-             APP_DARK_HOLD_MS * APP_PWM_FREQUENCY_HZ / 1000U * sizeof(uint32_t), true, true);
-
-  app_check_status(HAL_Q_Init(&normal_q, &HAL_DMA_LinearAddressing_DescOps), APP_FAULT_QUEUE_BUILD);
-  app_check_status(HAL_Q_InsertNode_Tail(&normal_q, &nodes[N1]), APP_FAULT_QUEUE_BUILD);
-  app_check_status(HAL_Q_InsertNode_Tail(&normal_q, &nodes[N2]), APP_FAULT_QUEUE_BUILD);
-  app_check_status(HAL_Q_InsertNode_Tail(&normal_q, &nodes[N3]), APP_FAULT_QUEUE_BUILD);
-  app_check_status(HAL_Q_InsertNode_Tail(&normal_q, &nodes[N4]), APP_FAULT_QUEUE_BUILD);
-  app_check_status(HAL_Q_InsertNode_Tail(&normal_q, &nodes[N5]), APP_FAULT_QUEUE_BUILD);
-  app_check_status(HAL_Q_InsertNode_Tail(&normal_q, &nodes[N6]), APP_FAULT_QUEUE_BUILD);
-  app_check_status(HAL_Q_SetCircularLinkQ_Head(&normal_q), APP_FAULT_QUEUE_BUILD);
+  uart_node(N1, "[NORMAL] Cycle Start\r\n");
+  build_node(N2, PWM_SAMPLES, fade_up, sizeof(fade_up));
+  uart_node(N3, "[NORMAL] LED Max\r\n");
+  build_node(N4, PWM_SAMPLES, fade_down, sizeof(fade_down));
+  uart_node(N5, "[NORMAL] Cycle Done\r\n");
+  build_node(N6, DARK_HOLD, &dark_zero,
+             APP_DARK_HOLD_MS * APP_PWM_FREQUENCY_HZ / 1000U * sizeof(dark_zero));
+  build_ring(&normal_q, N1, N6);
   g_dma_graph.node_count = normal_q.node_nbr;
 
-  uart_node(A1, LOG_ALARM);
-  timer_node(A2, pwm_waveform_alarm());
-  app_check_status(HAL_Q_Init(&alarm_q, &HAL_DMA_LinearAddressing_DescOps), APP_FAULT_QUEUE_BUILD);
-  app_check_status(HAL_Q_InsertNode_Tail(&alarm_q, &nodes[A1]), APP_FAULT_QUEUE_BUILD);
-  app_check_status(HAL_Q_InsertNode_Tail(&alarm_q, &nodes[A2]), APP_FAULT_QUEUE_BUILD);
-  app_check_status(HAL_Q_SetCircularLinkQ_Head(&alarm_q), APP_FAULT_QUEUE_BUILD);
+  uart_node(A1, "[ALARM] Active\r\n");
+  build_node(A2, PWM_SAMPLES, alarm_flash, sizeof(alarm_flash));
+  build_ring(&alarm_q, A1, A2);
   g_dma_graph.node_count += alarm_q.node_nbr;
 
   /* 两个目标节点共享 CLBAR 窗口，运行时只写完整的后继 link word。 */
@@ -181,7 +175,9 @@ void dma_graph_start(void)
   HAL_CORTEX_NVIC_DisableIRQ(TIM2_IRQn);
   ++g_dma_graph.starts;
   LL_TIM_EnableDMAReq_UPDATE(TIM2);
-  app_check_status(bsp_led_start(), APP_FAULT_PWM_START);
+  hal_tim_handle_t *timer = mx_tim2_gethandle();
+  app_check_status(HAL_TIM_OC_StartChannel(timer, HAL_TIM_CHANNEL_1), APP_FAULT_PWM_START);
+  app_check_status(HAL_TIM_Start(timer), APP_FAULT_PWM_START);
   graph_started = true;
 }
 

@@ -113,7 +113,7 @@ cube cmake --build --preset debug_GCC_NUCLEO-C542RC
 
 1. 烧录后观察 PA5 LED 至少 5 秒。
 2. LED 应每 0.5 秒切换一次亮灭，完整周期约 1 秒。
-3. 在 `HAL_TIM_UpdateCallback()` 设置断点，确认 `htim == g_pTim6Handle`。
+3. 在 `HAL_TIM_UpdateCallback()` 的 `g_Tim6UpdateCount++` 处设置断点；能命中说明回调句柄与 `mx_tim6_gethandle()` 一致。
 4. 在调试器中观察 `g_Tim6UpdateCount`，每次回调应加 1。
 
 断点和单步会暂停 CPU，可能改变肉眼观察到的时序；这不是 PSC/ARR 自行变化。

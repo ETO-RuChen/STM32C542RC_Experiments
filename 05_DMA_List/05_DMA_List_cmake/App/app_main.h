@@ -42,6 +42,16 @@ typedef struct
 
 extern volatile app_diagnostics_t g_app_diagnostics;
 
+typedef struct
+{
+  uint32_t raw_edges;
+  uint32_t accepted_events;
+  uint32_t rejected_edges;
+  uint32_t debounce_restarts;
+} bsp_button_diagnostics_t;
+
+extern volatile bsp_button_diagnostics_t g_button_diagnostics;
+
 _Noreturn void app_system_fault(uint32_t system_status);
 _Noreturn void app_fault(app_fault_t fault, uint32_t detail);
 void app_check_status(hal_status_t status, app_fault_t fault);

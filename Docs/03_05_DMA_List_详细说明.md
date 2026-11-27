@@ -40,8 +40,7 @@ PC13 按键 --> EXTI13 --> 40 ms TIM6 去抖 --> 修改两个 DMA 后继链接
     ├── CMakeLists.txt                当前工程的应用扩展和链接配置
     ├── CMakePresets.json              构建 preset
     ├── main.c                         C 入口
-    ├── App/                           应用控制和错误诊断
-    ├── BSP/                           LED、按键板级封装
+    ├── App/                           启动、按键消抖/切换和错误诊断
     ├── Config/                        应用常量和 HAL 覆盖
     ├── Drivers_App/                   DMA 图、PWM 表和日志数据
     ├── generated/                     CubeMX2 生成的 HAL 初始化代码
@@ -60,7 +59,7 @@ PC13 按键 --> EXTI13 --> 40 ms TIM6 去抖 --> 修改两个 DMA 后继链接
 - `05_DMA_List_cmake/Docs/`：与旧 P1～P7 阶段流程绑定的历史文档；
 - `APP_PHASE` 编译选项和对应的阶段分支。
 
-这些删除不会改变最终模式的 DMA 链表原理。简化前的完整工程已经保存在 Git 提交 `ec5cae9`，当前简化版本为 `e8ad3a0`。
+早期分阶段工程见 Git 提交 `ec5cae9`，首次只保留最终 DMA 实验的版本为 `e8ad3a0`。在当前版本中，按键消抖在 `App/app_main.c`，日志和 PWM 启动在 `Drivers_App/dma_graph.c`，不再经过单独的 BSP 或日志模块。
 
 ## 3. 硬件资源
 
@@ -142,7 +141,7 @@ PA3/RX 当前不是应用数据路径；固件只使用 USART2 TX 输出日志�
 2. 检查时钟、PSC 和 ARR 是否与 `app_config.h` 中的设计常量一致。
 3. 调用 `dma_graph_build()` 生成 PWM 表、DMA 节点和两个队列。
 4. 调用 `dma_graph_start()` 启动 USART2、LPDMA1、TIM2 DMA request 和 PA5 PWM。
-5. 调用 `bsp_button_start()` 配置 TIM6 去抖和 EXTI13 回调。
+5. 调用 `start_button()` 配置 TIM6 去抖和 EXTI13 回调。
 6. 设置 `g_app_diagnostics.ready = 1`。
 7. 暂停 SysTick 并清除一个可能已经 pending 的 SysTick。
 8. 进入永久 `WFI` 循环。
@@ -196,7 +195,7 @@ enum { N1, N2, N3, N4, N5, N6, A1, A2, NODE_COUNT };
 | A1 | UART | Flash 中的 `Alarm` | `USART2->TDR` | 8 bit | 16 字节 | 报警日志 |
 | A2 | TIM | SRAM 中的报警表 | `TIM2->CCR1` | 32 bit | 600 个样本，2400 字节 | 4 组 75/75 ms 闪烁，并负责分支 |
 
-字节数由字符串长度和波形参数计算得出，实际长度以 `logger_dma.c` 和 `pwm_waveform.c` 为准。表格中的日志字节数包含 `\r\n`，不包含 C 字符串结尾的 `NUL`。
+字节数由 `dma_graph.c` 中的日志文本和 PWM 表大小确定。表格中的日志字节数包含 `\r\n`，不包含 C 字符串结尾的 `NUL`。
 
 ### 5.4 正常环和报警环
 
@@ -225,9 +224,9 @@ N6 和 A2 是两个“分支节点”。它们本身仍然负责最后一段 PWM
 `Drivers_App/pwm_waveform.c` 在启动时生成三个 SRAM 数组：
 
 ```c
-static uint32_t up[UP_COUNT];
-static uint32_t down[DOWN_COUNT];
-static uint32_t alarm[ALARM_COUNT];
+uint32_t fade_up[FADE_UP_SAMPLES];
+uint32_t fade_down[FADE_DOWN_SAMPLES];
+uint32_t alarm_flash[ALARM_SAMPLES];
 ```
 
 ### 6.1 渐亮表
@@ -271,7 +270,7 @@ APP_DARK_HOLD_MS * APP_PWM_FREQUENCY_HZ / 1000
 
 ## 7. UART 日志是如何发送的
 
-日志字符串在 `logger_dma.c` 中定义为静态 `const char[]`：
+`dma_graph_build()` 直接把以下字符串交给 N1、N3、N5 和 A1 的 UART 节点：
 
 ```text
 [NORMAL] Cycle Start\r\n
@@ -299,7 +298,7 @@ UART 节点的传输完成后，DMA 自动进入下一个 TIM 节点。CPU 不�
 
 CubeMX2 把 PC13 配置为输入并建立 EXTI13。当前工程将 B1 视为高电平有效，因此使用上升沿触发。
 
-生成的 `EXTI13_IRQHandler()` 调用 HAL EXTI handler，HAL 再调用 `bsp_button.c` 注册的 `button_trigger()`。
+生成的 `EXTI13_IRQHandler()` 调用 HAL EXTI handler，HAL 再调用 `App/app_main.c` 注册的 `button_trigger()`。
 
 ### 8.2 TIM6 单脉冲去抖
 
@@ -310,13 +309,13 @@ CubeMX2 把 PC13 配置为输入并建立 EXTI13。当前工程将 B1 视为高�
 3. 每次匹配的按键边沿到来时，读取 TIM6 是否仍在计数；
 4. 关闭计数器、清零计数器和更新标志，再重新启动一次单脉冲计时；
 5. 如果原计数器仍在运行，当前边沿被判定为消抖窗口内的无效边沿；
-6. 如果计数器已经停止，则认为这是有效按键，调用应用回调。
+6. 如果计数器已经停止，则认为这是有效按键，直接请求切换模式。
 
 TIM6 本身不会开启中断。它只作为一个硬件时间窗口，避免 SysTick 周期性唤醒 CPU。
 
 ### 8.3 有效按键回调
 
-`mode_button_event()` 在 EXTI 中断上下文执行：
+通过消抖后，`button_trigger()` 在 EXTI 中断上下文继续执行：
 
 1. 根据 `desired_mode` 判断目标模式；
 2. 调用 `dma_graph_request_mode()`；
@@ -537,7 +536,7 @@ g_dma_graph.error_count= 0
 
 - 启动参数检查；
 - `dma_graph_build()` 和 `dma_graph_start()` 的调用顺序；
-- `mode_button_event()`；
+- `button_trigger()` 如何从边沿判定走到改链请求；
 - `WFI` 主循环。
 
 ### 第二步：读应用常量
@@ -556,7 +555,7 @@ PWM 频率       = 1000 Hz
 
 ### 第三步：读波形和日志
 
-先读 `pwm_waveform.c`，看三个表怎样生成；再读 `logger_dma.c`，看日志字符串和长度怎样提供给 DMA 节点。
+先读 `pwm_waveform.c`，看三个表怎样生成；再读 `dma_graph_build()` 中的四次 `uart_node()` 调用，直接对照节点与串口日志。
 
 ### 第四步：读 DMA 图
 

@@ -1,34 +1,16 @@
-/**
-  ******************************************************************************
-  * file           : app_timer_toggle.h
-  * brief          : TIM6 interrupt GPIO toggle demo interface.
-  ******************************************************************************
-  */
-
-/* Define to prevent recursive inclusion -------------------------------------*/
 #ifndef APP_TIMER_TOGGLE_H
 #define APP_TIMER_TOGGLE_H
 
+#include "mx_def.h"
+
 #ifdef __cplusplus
 extern "C" {
-#endif /* __cplusplus */
+#endif
 
-/* Includes ------------------------------------------------------------------*/
-#include "mx_hal_def.h"
-
-/* Exported types ------------------------------------------------------------*/
-/* Exported constants --------------------------------------------------------*/
-/* Exported macros -----------------------------------------------------------*/
-/* Exported functions ------------------------------------------------------- */
-
-/**
-  * brief:  初始化 TIM6 定时中断翻转 PA5 实验。
-  * retval: SYSTEM_OK 表示初始化成功，否则表示初始化失败
-  */
 system_status_t App_TimerToggle_Init(void);
 
 #ifdef __cplusplus
 }
-#endif /* __cplusplus */
+#endif
 
-#endif /* APP_TIMER_TOGGLE_H */
+#endif

@@ -6,7 +6,6 @@
  * 更换 HAL 版本、链接器或函数名后，必须同步复核 CMake 中的 --wrap 入口。
  */
 #include "app_main.h"
-#include "app_config.h"
 #include "dma_graph.h"
 #include "mx_tim2.h"
 #include "mx_usart2.h"
@@ -17,6 +16,37 @@ hal_status_t __real_HAL_DMA_Init(hal_dma_handle_t *hdma, hal_dma_channel_t insta
 hal_status_t __real_HAL_DMA_SetConfigPeriphDirectXfer(hal_dma_handle_t *hdma,
                                                     const hal_dma_direct_xfer_config_t *config);
 void __real_HAL_DMA_IRQHandler(hal_dma_handle_t *hdma);
+
+_Noreturn void app_fault(app_fault_t fault, uint32_t detail)
+{
+  g_app_diagnostics.ready = 0U;
+  g_app_diagnostics.fault_detail = detail;
+  g_app_diagnostics.fault = fault;
+  __DSB();
+  __disable_irq();
+  for (;;)
+  {
+    __WFI();
+  }
+}
+
+_Noreturn void app_system_fault(uint32_t system_status)
+{
+  g_app_diagnostics.system_status = system_status;
+  if (g_app_diagnostics.init_fault != APP_FAULT_NONE)
+  {
+    app_fault(g_app_diagnostics.init_fault, g_app_diagnostics.init_detail);
+  }
+  app_fault(APP_FAULT_SYSTEM_INIT, system_status);
+}
+
+void app_check_status(hal_status_t status, app_fault_t fault)
+{
+  if (status != HAL_OK)
+  {
+    app_fault(fault, (uint32_t)status);
+  }
+}
 
 static void init_failed(app_fault_t fault, uint32_t detail)
 {

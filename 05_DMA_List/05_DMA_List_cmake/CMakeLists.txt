@@ -19,14 +19,10 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
   App/app_diagnostics.c
   Drivers_App/dma_graph.c
   Drivers_App/pwm_waveform.c
-  Drivers_App/logger_dma.c
-  BSP/bsp_led.c
-  BSP/bsp_button.c
 )
 
 target_include_directories(${CMAKE_PROJECT_NAME} PUBLIC
   App
-  BSP
   Config
   Drivers_App
 )
