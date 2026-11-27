@@ -28,6 +28,11 @@
   * brief:  The application entry point.
   * retval: none but we specify int to comply with C99 standard
   */
+/**
+  * @brief 初始化板卡并启动串口测评，在主循环中处理接收帧和错误事件。
+  * @retval -1 系统或串口测评初始化失败，未进入主循环。
+  * @note 初始化成功后持续调用 App_UartDemo_Process()，不会返回。
+  */
 int main(void)
 {
   /** System Init: this code placed in targets folder initializes your system.

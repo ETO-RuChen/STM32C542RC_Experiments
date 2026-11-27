@@ -17,6 +17,11 @@ volatile bsp_button_diagnostics_t g_button_diagnostics;
 static const hal_exti_trigger_t button_edge = APP_BUTTON_ACTIVE_HIGH
     ? HAL_EXTI_TRIGGER_RISING : HAL_EXTI_TRIGGER_FALLING;
 
+/**
+ * @brief 在 EXTI13 中断中对 B1 按下边沿消抖，通过后提交正常环或报警环的切换请求。
+ * @param[in] hexti HAL 传入的 EXTI13 句柄；本回调只绑定这一条线，无需再读取句柄。
+ * @param[in] trigger HAL 报告的边沿标志；只有包含按下边沿时才重启 TIM6 消抖窗口。
+ */
 static void button_trigger(hal_exti_handle_t *hexti, hal_exti_trigger_t trigger)
 {
   /* 此回调只注册在 PC13 的 EXTI13。HAL 报告的边沿可以含多个标志，
@@ -58,6 +63,10 @@ static void button_trigger(hal_exti_handle_t *hexti, hal_exti_trigger_t trigger)
   ++g_app_diagnostics.button_events;
 }
 
+/**
+ * @brief 将 TIM6 配为 40 ms 单脉冲计时器，并为 B1 使能 EXTI13 按键回调。
+ * @note 请在 DMA 链表启动后调用。时钟不能正确分频或 EXTI 设置失败时进入故障等待。
+ */
 static void start_button(void)
 {
   /* PSC 存放“分频数减一”。只有能整除且结果装得进 16 位 PSC，
@@ -91,6 +100,10 @@ static void start_button(void)
   app_check_status(HAL_EXTI_Enable(hexti, HAL_EXTI_MODE_INTERRUPT), APP_FAULT_BUTTON_START);
 }
 
+/**
+ * @brief 核对 TIM2 的采样节拍，建好并启动 DMA 链表及按键，然后让 CPU 等待中断。
+ * @note 不返回。正常时由 DMA 执行灯效和串口日志；检测到启动错误时进入故障等待。
+ */
 _Noreturn void app_run(void)
 {
   /* DMA 按 TIM2 更新请求取样，不按 CPU 指令计时。若时钟、PSC 或 ARR

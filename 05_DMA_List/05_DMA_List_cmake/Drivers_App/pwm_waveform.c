@@ -12,6 +12,11 @@ _Static_assert(FADE_UP_SAMPLES > 1U && FADE_DOWN_SAMPLES > 1U, "Fade needs at le
 _Static_assert(sizeof(fade_up) <= 65535U && sizeof(fade_down) <= 65535U, "DMA block size overflow");
 _Static_assert(ALARM_SAMPLES > 0U && sizeof(alarm_flash) <= 65535U, "Invalid alarm block");
 
+/**
+ * @brief 在 SRAM 中填充 N2 渐亮、N4 渐暗及 A2 报警三段波形的 TIM2 比较值。
+ * @retval true 三张查找表均已生成，可以交给 DMA 节点读取。
+ * @retval false 渐亮或渐暗样本超出允许的 CCR1 上限，不能启动这组波形。
+ */
 bool pwm_waveform_init(void)
 {
   const uint32_t peak = APP_PWM_PERIOD_COUNTS - 1U;

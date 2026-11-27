@@ -28,6 +28,10 @@
   * brief:  The application entry point.
   * retval: none but we specify int to comply with C99 standard
   */
+/**
+ * @brief 初始化系统、测评串口和按键回调，之后在主循环反复运行 STOP1 唤醒测评。
+ * @retval -1 系统或测评模块初始化失败；正常运行时不返回。
+ */
 int main(void)
 {
   /** System Init: this code placed in targets folder initializes your system.

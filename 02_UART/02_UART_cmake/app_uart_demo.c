@@ -34,6 +34,10 @@ static volatile uint8_t g_UartRxFrameReady;
 static volatile uint8_t g_UartTxDmaBusy;
 static volatile uint8_t g_UartErrorDetected;
 
+/**
+  * @brief 将 RX 缓冲区交给 USART2 的 DMA，开始接收下一帧，不等待数据到达。
+  * @return HAL 接收启动状态；HAL_OK 表示已启动，其他值由底层原样返回。
+  */
 static hal_status_t App_UartStartDmaReceive(void)
 {
   /* 本次接收两种常见结束条件：收到部分字节后线路空闲（IDLE），或 64 字节收满（TC）。
@@ -42,6 +46,11 @@ static hal_status_t App_UartStartDmaReceive(void)
                                         HAL_UART_OPT_DMA_RX_IT_NONE);
 }
 
+/**
+  * @brief 把接收结束原因转换成串口日志中的事件名。
+  * @param[in] event HAL 在接收完成回调中提供的事件类型。
+  * @return 只读的事件名称；未识别的事件返回 "UNKNOWN"。
+  */
 static const char *App_UartRxEventToString(hal_uart_rx_event_types_t event)
 {
   switch (event)
@@ -54,6 +63,10 @@ static const char *App_UartRxEventToString(hal_uart_rx_event_types_t event)
   }
 }
 
+/**
+  * @brief 在主循环中等上一次 DMA 回显结束，让后续打印和发送能安全使用 USART2。
+  * @note 无回显在途时直接返回；超时则中止该次发送并打印提示，不重发上一帧。
+  */
 static void App_UartWaitTxDmaDone(void)
 {
   /* printf 和 DMA 回显共用 USART2 的发送端。正常由发送完成中断放行；
@@ -72,6 +85,11 @@ static void App_UartWaitTxDmaDone(void)
   }
 }
 
+/**
+  * @brief 使用已配置的 USART2 启用标准输出，打印串口设置并启动第一次 DMA 接收。
+  * @retval SYSTEM_OK 已启动接收，可以进入主循环。
+  * @retval SYSTEM_PERIPHERAL_ERROR 未取得串口句柄、标准输出初始化失败或未能启动接收。
+  */
 system_status_t App_UartDemo_Init(void)
 {
   /* main 已初始化硬件。这里取得现有 USART2 的句柄，把 printf 接到串口；
@@ -100,6 +118,10 @@ system_status_t App_UartDemo_Init(void)
   return SYSTEM_OK;
 }
 
+/**
+  * @brief 处理回调留下的事件：报告错误；若有完整帧，打印 ASCII/HEX 并启动 DMA 回显。
+  * @note 仅由主循环调用。无事件立即返回，处理事件后尝试重新启动接收。
+  */
 void App_UartDemo_Process(void)
 {
   if ((g_UartRxFrameReady == 0U) && (g_UartErrorDetected == 0U))
@@ -158,6 +180,10 @@ void App_UartDemo_Process(void)
   }
 }
 
+/**
+  * @brief 在 USART2 发送完成中断回调中清除回显忙标志，允许主循环复用 TX 缓冲区。
+  * @param[in] huart HAL 传入的串口句柄；其他串口的回调会被忽略。
+  */
 void HAL_UART_TxCpltCallback(hal_uart_handle_t *huart)
 {
   if (huart == g_pUartHandle)
@@ -166,6 +192,12 @@ void HAL_UART_TxCpltCallback(hal_uart_handle_t *huart)
   }
 }
 
+/**
+  * @brief 在接收完成中断回调中记录这一帧的长度和结束原因，通知主循环读取 RX 缓冲区。
+  * @param[in] huart HAL 传入的串口句柄；只处理本实验的 USART2。
+  * @param[in] size_byte 本次 DMA 已接收的字节数，保存时不超过 RX 缓冲区容量。
+  * @param[in] rx_event 接收结束原因；本实验的 IDLE 表示线路空闲，TC 表示缓冲区收满。
+  */
 void HAL_UART_RxCpltCallback(hal_uart_handle_t *huart, uint32_t size_byte, hal_uart_rx_event_types_t rx_event)
 {
   /* 中断只记录结果：先存有效字节数和结束原因，再用 Ready 通知主循环。
@@ -178,6 +210,10 @@ void HAL_UART_RxCpltCallback(hal_uart_handle_t *huart, uint32_t size_byte, hal_u
   }
 }
 
+/**
+  * @brief 标记串口错误，留给主循环报告并重启接收，不在中断里打印。
+  * @param[in] huart HAL 报错的串口句柄；只检查 USART2 的发送状态。
+  */
 void HAL_UART_ErrorCallback(hal_uart_handle_t *huart)
 {
   /* 出错的可能是接收，不等于发送也结束了。只有 HAL 确认 TX 空闲才解除 Busy；

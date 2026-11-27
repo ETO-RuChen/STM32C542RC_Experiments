@@ -28,6 +28,10 @@
   * brief:  The application entry point.
   * retval: none but we specify int to comply with C99 standard
   */
+/**
+ * @brief 初始化系统并启动 TIM6 测评，随后在主循环用 WFI 等待中断；LED 由更新回调翻转。
+ * @retval -1 系统初始化或 TIM6 启动失败；正常运行时不返回。
+ */
 int main(void)
 {
   /** System Init: this code placed in targets folder initializes your system.

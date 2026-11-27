@@ -6,6 +6,11 @@
 /* 调试器观察点：每处理一次 TIM6 更新就加 1，数的是翻转次数，不是完整亮灭周期数。 */
 static volatile uint32_t g_Tim6UpdateCount;
 
+/**
+ * @brief 清零更新计数，启动已配置好的 TIM6 及其更新中断。
+ * @retval SYSTEM_OK TIM6 已启动，可以开始观察 LED 和更新计数。
+ * @retval SYSTEM_PERIPHERAL_ERROR HAL 未能启动 TIM6 更新中断。
+ */
 system_status_t App_TimerToggle_Init(void)
 {
   /*
@@ -18,6 +23,10 @@ system_status_t App_TimerToggle_Init(void)
   return (HAL_TIM_Start_IT(mx_tim6_gethandle()) == HAL_OK) ? SYSTEM_OK : SYSTEM_PERIPHERAL_ERROR;
 }
 
+/**
+ * @brief 在定时器更新中断中，仅为 TIM6 累加一次计数并翻转 PA5。
+ * @param[in] htim HAL 传入的定时器句柄，用于判断更新事件是否来自 TIM6。
+ */
 void HAL_TIM_UpdateCallback(hal_tim_handle_t *htim)
 {
   /* main 在 WFI（等待中断）时 TIM6 仍计数。更新事件经 TIM6_IRQHandler → HAL → 本回调；

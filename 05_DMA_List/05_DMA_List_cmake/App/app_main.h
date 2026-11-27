@@ -56,11 +56,32 @@ typedef struct
 
 extern volatile bsp_button_diagnostics_t g_button_diagnostics;
 
-/* _Noreturn 表示函数不会回到调用点：初始化失败进入故障等待，
- * 正常启动则一直运行实验。app_check_status 仅在 HAL_OK 时返回。 */
+/**
+ * @brief 保存系统初始化的失败状态并停机；若已捕获更具体的外设错误，优先报告该错误。
+ * @param[in] system_status mx_system_init() 返回的非 SYSTEM_OK 状态值。
+ * @note 不返回；初始化未完成时不能继续启动 DMA 实验。
+ */
 _Noreturn void app_system_fault(uint32_t system_status);
+
+/**
+ * @brief 清除就绪标志，留下最终故障类别及诊断值供调试器读取。
+ * @param[in] fault 失败的测评步骤或硬件故障类别。
+ * @param[in] detail 与类别配套的诊断值，例如 HAL 状态、节点地址或寄存器读数。
+ * @note 不返回；CPU 留在故障等待循环。
+ */
 _Noreturn void app_fault(app_fault_t fault, uint32_t detail);
+
+/**
+ * @brief 检查一次 HAL 操作；HAL_OK 时继续运行，否则记录失败步骤并停机。
+ * @param[in] status 刚执行的 HAL 函数返回值。
+ * @param[in] fault status 不为 HAL_OK 时记录的应用故障类别。
+ */
 void app_check_status(hal_status_t status, app_fault_t fault);
+
+/**
+ * @brief 在系统初始化成功后启动 DMA 灯效、串口日志和 B1 按键切换。
+ * @note 不返回；正常运行时 CPU 等待中断，启动失败则进入故障等待。
+ */
 _Noreturn void app_run(void);
 
 #endif

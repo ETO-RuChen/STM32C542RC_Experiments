@@ -33,14 +33,27 @@ typedef struct
 
 extern volatile dma_graph_diagnostics_t g_dma_graph;
 
-/** 生成 PWM LUT，构建 N1～N6/A1～A2 静态节点及 HAL 队列。 */
+/**
+ * @brief 生成 PWM 波形表，准备两组 DMA 节点及其后继链接；此时不启动 DMA。
+ * @pre 系统外设已经初始化，图尚未启动。
+ */
 void dma_graph_build(void);
-/** 启动唯一的 LPDMA 通道、TIM2 更新请求和 PWM 输出。 */
+/**
+ * @brief 从正常环启动 DMA、串口发送和 TIM2 PWM 输出。
+ * @pre 已调用 dma_graph_build()，且 HAL 的毫秒计时仍可用。
+ */
 void dma_graph_start(void);
-/** true 表示目标环的两个链接字已提交，不代表硬件已经运行到该环；
- *  未启动或 mode 非法时返回 false，不改节点。 */
+/**
+ * @brief 请求在正常环与报警环之间切换，不中止正在进行的 DMA 传输。
+ * @param[in] mode 目标模式：APP_MODE_NORMAL 或 APP_MODE_ALARM。
+ * @retval true 改链请求已提交，不代表 DMA 已经执行到新环。
+ * @retval false 图尚未启动或模式非法，未修改任何链路。
+ */
 bool dma_graph_request_mode(app_mode_t mode);
-/** HAL 清通道前保存第一个 DTE/ULE/USE 错误的寄存器现场。 */
+/**
+ * @brief 在 HAL 清理通道前，保存该图首个 DMA 硬件错误的寄存器现场。
+ * @param[in] hdma 收到本次中断的 DMA 句柄，供函数检查通道及读取硬件现场。
+ */
 void dma_graph_capture_error(hal_dma_handle_t *hdma);
 
 #endif

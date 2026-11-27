@@ -21,8 +21,11 @@ extern uint32_t fade_up[FADE_UP_SAMPLES];
 extern uint32_t fade_down[FADE_DOWN_SAMPLES];
 extern uint32_t alarm_flash[ALARM_SAMPLES];
 
-/** 在建链阶段填表一次。若渐变样本超出允许的 CCR1 上限，返回 false，
- * 调用者按 APP_FAULT_WAVEFORM 停机；报警表只取 0 和峰值两种已知值。 */
+/**
+ * @brief 建链时一次性生成渐亮、渐暗和报警的 CCR1 样本；报警表只取 0 和峰值。
+ * @retval true 三张表均已就绪。
+ * @retval false 渐变样本超出 CCR1 上限；调用者以 APP_FAULT_WAVEFORM 停机。
+ */
 bool pwm_waveform_init(void);
 
 #endif

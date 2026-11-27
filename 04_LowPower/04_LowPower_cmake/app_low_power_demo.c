@@ -12,6 +12,11 @@
 static volatile uint8_t g_WakeupKeyPressed;
 static volatile uint32_t g_WakeupCount;
 
+/**
+ * @brief 在 EXTI 中断中记录 PC13 上升沿，供前台判断本轮是否观察到按键事件。
+ * @param[in] hexti HAL 传入的 EXTI 句柄，只接受本板上与 PC13 相连的 EXTI13。
+ * @param[in] trigger HAL 根据中断标志识别的触发沿，仅上升沿会更新标志和累计计数。
+ */
 static void App_LowPowerDemo_Exti13Callback(hal_exti_handle_t *hexti, hal_exti_trigger_t trigger)
 {
   /* PC13 的 EXTI13 配置为上升沿；它表示低到高，不一定是按下的瞬间。本回调仅记录事件。
@@ -23,6 +28,11 @@ static void App_LowPowerDemo_Exti13Callback(hal_exti_handle_t *hexti, hal_exti_t
   }
 }
 
+/**
+ * @brief 依次点亮、熄灭 PA5，让观察者分辨入睡前的慢闪与唤醒后的快闪。
+ * @param[in] count 完整亮灭的组数；0 表示不操作 LED。
+ * @param[in] interval_ms 每次点亮或熄灭后保持的时间，单位为毫秒。
+ */
 static void blink_led(uint32_t count, uint32_t interval_ms)
 {
   for (uint32_t blink = 0U; blink < count; ++blink)
@@ -34,6 +44,11 @@ static void blink_led(uint32_t count, uint32_t interval_ms)
   }
 }
 
+/**
+ * @brief 将 HAL 报告的上一次系统电源模式转换为串口可读的名称。
+ * @param[in] mode 从 PWR 读出的模式，而非本轮请求进入的模式。
+ * @return 指向只读字符串的指针；STOP0、STOP1 和 STANDBY 使用各自名称，其他值显示为 RUN/UNKNOWN。
+ */
 static const char *mode_name(hal_pwr_system_mode_t mode)
 {
   switch (mode)
@@ -45,6 +60,11 @@ static const char *mode_name(hal_pwr_system_mode_t mode)
   }
 }
 
+/**
+ * @brief 初始化测评串口，清零按键边沿累计计数，并向 EXTI13 注册回调。
+ * @retval SYSTEM_OK 串口和按键回调均已就绪。
+ * @retval SYSTEM_PERIPHERAL_ERROR 串口初始化或 EXTI13 回调注册失败。
+ */
 system_status_t App_LowPowerDemo_Init(void)
 {
   /* 日志走 USART2（115200、8-N-1）；EXTI13 已由生成代码初始化，这里只给其句柄绑定回调。 */
@@ -65,6 +85,10 @@ system_status_t App_LowPowerDemo_Init(void)
   return SYSTEM_OK;
 }
 
+/**
+ * @brief 在前台执行一轮 STOP1 测评：倒计时、请求休眠、恢复时钟并报告模式与按键记录。
+ * @note 时钟恢复失败时只报告错误并结束本轮，不输出正常唤醒结果，也不执行快闪。
+ */
 void App_LowPowerDemo_Process(void)
 {
   /* 入睡前：PA5 慢闪 3 组，每组亮、灭各 200 ms，最后保持熄灭。

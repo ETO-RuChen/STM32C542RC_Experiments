@@ -35,6 +35,11 @@ static bool graph_started;
 
 _Static_assert(LL_DMA_NODE_CLLR_REG_OFFSET == 5U, "Recheck static node format");
 
+/**
+ * @brief 在 HAL 处理 DMA 中断之前，将本通道的首个硬件错误现场保存到 g_dma_graph。
+ * @param[in] hdma 产生本次中断的 DMA 句柄，由中断包装函数传入。
+ * @note 只记录传输、取链或配置错误；其他通道、无错误和重复错误均不覆盖快照。
+ */
 void dma_graph_capture_error(hal_dma_handle_t *hdma)
 {
   /* 链接器的 IRQ 包装函数先到这里，再交给 HAL。只保存本通道的第一个硬件错误：
@@ -57,6 +62,11 @@ void dma_graph_capture_error(hal_dma_handle_t *hdma)
   g_dma_graph.error_snapshot_valid = 1U;
 }
 
+/**
+ * @brief 处理链表运行错误：累计一次错误，记录 HAL 错误码，并停在故障现场。
+ * @param[in] hdma HAL 报告错误的 DMA 通道句柄，用于读取错误码。
+ * @note 这是注册给 HAL 的错误回调；进入 app_fault() 后不会返回。
+ */
 static void graph_error(hal_dma_handle_t *hdma)
 {
   /* 第二步才拿 HAL 解码的错误位，并停机；与上面的原始寄存器现场配套观察。 */
@@ -67,6 +77,14 @@ static void graph_error(hal_dma_handle_t *hdma)
 
 typedef enum { UART_LOG, PWM_SAMPLES, DARK_HOLD } node_kind_t;
 
+/**
+ * @brief 把一次 UART 发送或一段 PWM 输出编码为 DMA 描述符，写入 nodes[index]。
+ * @param[in] index 目标节点的数组下标（N1～N6 或 A1～A2）。
+ * @param[in] kind 节点种类，决定外设请求、传输宽度以及源地址是否递增。
+ * @param[in] data DMA 要读取的源地址；只保存地址，不复制数据，运行期间必须保持有效。
+ * @param[in] size 传输总字节数（1～65535），不是样本个数。PWM 节点按 4 字节传输。
+ * @note 此时只填写描述符，不启动外设；节点参数或 HAL 构建失败时进入故障处理。
+ */
 static void build_node(uint32_t index, node_kind_t kind, const void *data, uint32_t size)
 {
   /* 看一个节点只问三件事：谁催它搬、从哪里读、写到哪里。
@@ -106,12 +124,24 @@ static void build_node(uint32_t index, node_kind_t kind, const void *data, uint3
                     HAL_DMA_NODE_LINEAR_ADDRESSING), APP_FAULT_NODE_BUILD);
 }
 
+/**
+ * @brief 建立一个 UART 节点，让 DMA 将一条日志逐字节送到 USART2。
+ * @param[in] index 用来存放该描述符的节点下标。
+ * @param[in] text 以 NUL 结尾、在 DMA 运行期间保持有效的日志；末尾的 NUL 不发送。
+ */
 static void uart_node(uint32_t index, const char *text)
 {
   /* strlen 包含文字里的 CR/LF，不包含末尾的 NUL。文本在 Flash 中，不用 CPU 逐字节发。 */
   build_node(index, UART_LOG, text, strlen(text));
 }
 
+/**
+ * @brief 将一段已填写的节点按下标顺序连接起来，并让末节点指回首节点。
+ * @param[out] queue 用于接收初始化结果和环形链接信息的 HAL 队列对象。
+ * @param[in] first 首节点下标，包含在环内。
+ * @param[in] last 尾节点下标，包含在环内，不能小于 first。
+ * @pre 在 DMA 启动前调用；指定范围内的节点必须已经构建好。
+ */
 static void build_ring(hal_q_t *queue, uint32_t first, uint32_t last)
 {
   /* HAL_Q 在启动前把描述符依次相连，最后让尾节点指回队首。运行时沿链接走的是 DMA，不是 CPU。 */
@@ -123,6 +153,11 @@ static void build_ring(hal_q_t *queue, uint32_t first, uint32_t last)
   app_check_status(HAL_Q_SetCircularLinkQ_Head(queue), APP_FAULT_QUEUE_BUILD);
 }
 
+/**
+ * @brief 准备波形表，构建正常、报警两组共八个节点，并预先算好两个模式的出口链接。
+ * @pre mx_system_init() 已成功，并已将 TIM2 更新请求绑定到 DMA 通道。
+ * @note 由 app_run() 在启动时调用一次；本函数只建链，不产生 PWM 或串口输出。
+ */
 void dma_graph_build(void)
 {
   /* 后继地址不是单独存一个完整指针：CLBAR 给出高 16 位，CLLR.LA 提供位 [15:2]；
@@ -176,6 +211,11 @@ void dma_graph_build(void)
   nodes[A2].regs[LL_DMA_NODE_CLLR_REG_OFFSET] = branch_words[APP_MODE_NORMAL];
 }
 
+/**
+ * @brief 从正常环的 N1 启动单通道 DMA，打开 USART2 发送请求和 TIM2 PWM 输出。
+ * @pre dma_graph_build() 已完成，SysTick 尚未暂停，以便等待发送器就绪时检查超时。
+ * @note 启动成功后节点由硬件自行执行；未能启动时进入故障处理。
+ */
 void dma_graph_start(void)
 {
   /* 首节点 N1 就要写串口。先等 USART2 发送器就绪（TEACK）并允许它发 DMA 请求，
@@ -210,6 +250,12 @@ void dma_graph_start(void)
   graph_started = true;
 }
 
+/**
+ * @brief 在 DMA 不停机的情况下改写两个出口节点，让链表转入指定模式。
+ * @param[in] mode 目标模式：APP_MODE_NORMAL（呼吸）或 APP_MODE_ALARM（闪烁）。
+ * @retval true 两个后继链接均已写入；当前节点可能尚未结束，灯效不一定立即改变。
+ * @retval false DMA 图尚未启动或模式无效；记录一次拒绝，不改节点。
+ */
 bool dma_graph_request_mode(app_mode_t mode)
 {
   if (!graph_started || ((mode != APP_MODE_NORMAL) && (mode != APP_MODE_ALARM)))

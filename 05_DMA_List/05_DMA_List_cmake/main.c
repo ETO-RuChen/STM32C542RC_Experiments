@@ -28,6 +28,10 @@
   * brief:  The application entry point.
   * retval: none but we specify int to comply with C99 standard
   */
+/**
+ * @brief DMA 链表实验的入口：检查 CubeMX2 系统初始化结果，成功后运行灯效和按键测评。
+ * @return 不会返回整数；初始化失败进入故障等待，成功则进入不返回的 app_run()。
+ */
 int main(void)
 {
   /** System Init: this code placed in targets folder initializes your system.

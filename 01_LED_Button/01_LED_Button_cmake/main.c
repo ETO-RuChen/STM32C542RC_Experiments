@@ -31,8 +31,9 @@
 static button_state_t app_button_get_debounced_state(button_t *button);
 
 /**
-  * @brief  应用程序入口。
-  * @retval 按 C99 标准返回 int，正常运行时不会退出。
+  * @brief 初始化板卡和 B1 按键，按去抖后的按键状态选择 LED 的闪烁速度。
+  * @retval -1 系统或按键初始化失败，未进入测评循环。
+  * @note 初始化成功后持续采样和更新 LED，不会返回。
   */
 int main(void)
 {
@@ -79,9 +80,10 @@ int main(void)
 } /* end main */
 
 /**
-  * @brief 通过生成的 Button part driver 读取 BUTTON_0，并做软件去抖。
-  * @param button 由 mx_button_0_getobject() 获取的按键对象。
-  * @retval 去抖后的稳定按键状态。
+  * @brief 采样 B1 一次并更新去抖计数；新电平尚未稳定时仍返回上一次确认的状态。
+  * @param[in] button 已由 button_init() 初始化的 BUTTON_0 按键对象。
+  * @retval BUTTON_PRESSED 当前确认的状态为按下。
+  * @retval BUTTON_UNPRESSED 当前确认的状态为松开，也是启动时的默认值。
   * @note 以首次读到「按下」为第 0 轮：先清零；接下来的 3 轮仍按下，计数才依次到
   *       10、20、30 ms。再过一轮才进入最后的 else，把稳定状态改为按下。因此按照
   *       名义 10 ms 的节拍，要在首次检出变化后约 40 ms 才确认，不是正好 30 ms。
