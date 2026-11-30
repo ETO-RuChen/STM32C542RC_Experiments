@@ -59,15 +59,6 @@ void mx_usart2_uart_deinit(void);
   */
 hal_uart_handle_t *mx_usart2_uart_gethandle(void);
 
-/******************************************************************************/
-/*                          USART2 global interrupt                           */
-/******************************************************************************/
-void USART2_IRQHandler(void);
-
-/******************************************************************************/
-/*                      LPDMA2 channel0 global interrupt                      */
-/******************************************************************************/
-void LPDMA2_CH0_IRQHandler(void);
 #ifdef __cplusplus
 }
 #endif /* __cplusplus */

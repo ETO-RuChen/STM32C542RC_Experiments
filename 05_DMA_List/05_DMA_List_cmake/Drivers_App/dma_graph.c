@@ -7,6 +7,22 @@
  * 正常环的一轮约 2.5 s（另有串口发送时间）；报警环是 4 组 75 ms 亮、75 ms 灭。
  * 这里是运行时切换 DMA 链表的测评，不是用 CPU 循环依次打印和调亮 LED。
  *
+ * 本文件演示 STM32C5 LPDMA 链表最重要的使用方式之一：
+ *
+ *   - 一个 DMA 通道可以在不同节点中使用不同的硬件请求源；
+ *   - 一个节点不仅保存源地址、目的地址和长度，也保存本节点的传输控制；
+ *   - HAL_Q 负责在启动前把节点按顺序连接起来；
+ *   - DMA 启动后，硬件沿着 CLLR 自动加载后继节点；
+ *   - 运行中只修改 N6/A2 的完整 CLLR word，就能在两个闭环之间切换。
+ *
+ * 本例使用同一个 LPDMA1_CH0：
+ *
+ *   - PWM 节点：等待 TIM2 更新请求，把 SRAM 中的 32-bit 样本写入 TIM2->CCR1；
+ *   - UART 节点：等待 USART2 TX 请求，把日志字节写入 USART2->TDR。
+ *
+ * 因为每个节点都带有自己的 CTR1/CTR2/CBR1/CSAR/CDAR/CLLR 镜像，
+ * DMA 在节点边界会自动切换“等待谁的请求”和“如何搬运数据”。
+ *
  * 节点只在启动前通过 HAL_Q 构建。运行后只在短临界区内更新 N6/A2
  * 描述符的完整 CLLR word；DMA 不停止、不重建。
  */
@@ -21,18 +37,77 @@
 
 volatile dma_graph_diagnostics_t g_dma_graph;
 
-/* nodes[] 存的是“如何搬运”的描述符，不是要发送的字节或 LED 的亮度值。
- * N1～N6 和 A1～A2 按各自的执行顺序编号；每个尾节点的 CLLR 决定接下来进哪个环。 */
+/*
+ * 节点编号同时是 nodes[] 的数组下标。
+ *
+ * 这里故意把正常环和报警环放在同一个数组中：
+ *   正常环：N1 -> N2 -> N3 -> N4 -> N5 -> N6 -> N1
+ *   报警环：A1 -> A2 -> A1
+ *
+ * N6 和 A2 是两个“出口节点”。它们的 CLLR 后继地址不完全固定，
+ * 会在 dma_graph_request_mode() 中被改成 N1 或 A1。
+ */
 enum { N1, N2, N3, N4, N5, N6, A1, A2, NODE_COUNT };
+
+/*
+ * hal_dma_node_t 不是普通的业务数据结构，而是 DMA 节点寄存器的内存镜像：
+ *
+ *   regs[0] = CTR1：地址递增方式、数据宽度、数据处理方式等
+ *   regs[1] = CTR2：请求源、传输方向、触发方式等
+ *   regs[2] = CBR1：本节点要传输的字节数
+ *   regs[3] = CSAR：源地址
+ *   regs[4] = CDAR：目的地址
+ *   regs[5] = CLLR：下一节点地址及“哪些寄存器需要更新”的位
+ *   info     = HAL 保存的节点格式信息
+ *
+ * _Alignas(4) 保证数组首地址满足 DMA 描述符的 32-bit 对齐要求。
+ * 这些节点必须位于 DMA 可访问的 SRAM 中，不能放到只读 Flash。
+ */
 _Alignas(4) static hal_dma_node_t nodes[NODE_COUNT];
+
+/* 两个 HAL_Q 对象只在构建阶段帮助我们组织节点；启动后 DMA 使用的是节点内存。 */
 static hal_q_t normal_q;
 static hal_q_t alarm_q;
+
+/*
+ * 指向 CubeMX2 生成的 TIM2 更新 DMA handle。
+ *
+ * mx_tim2.c 初始化 LPDMA1_CH0。UART 节点把请求源切到 USART2_TX，
+ * 目的地址设为 USART2->TDR，同一通道即可完成两类搬运。
+ */
 static hal_dma_handle_t *graph_dma;
-/* N6 要输出 500 个零，但无需存 500 个零：让 DMA 每次都读同一个 SRAM 字。 */
+
+/*
+ * N6 的“暗态保持”节点使用固定源地址。
+ *
+ * dark_zero 的值为 0，DMA 每次响应 TIM2 更新请求时都重复读取这个
+ * SRAM word，写入 TIM2->CCR1，从而让 PWM 占空比一直为 0。源地址不递增，
+ * 目的地址固定，传输次数由 N6 的 size_byte 决定。
+ */
 static uint32_t dark_zero;
+
+/*
+ * branch_words[mode] 是一个完整的 CLLR 值：
+ *
+ *   高位的 LL_DMA_UPDATE_ALL：
+ *       告诉 DMA 加载后继节点的 CTR1/CTR2/CBR1/CSAR/CDAR/CLLR；
+ *
+ *   低位的 DMA_CLLR_LA：
+ *       保存后继节点在 CLBAR 基地址窗口内的地址偏移。
+ *
+ * 这里不保存绝对地址，是因为 STM32C5 的 CLLR 地址字段与 CLBAR
+ * 配合使用。所有节点必须落在同一个 64 KB link-address window。
+ */
 static uint32_t branch_words[2];
+
+/* 只有启动成功后才允许接受按键的运行时改链请求。 */
 static bool graph_started;
 
+/*
+ * 对静态线性寻址节点，HAL/LL 规定 CLLR 位于 regs[5]。
+ * 如果未来升级 HAL 后节点布局改变，这个编译期断言会提醒维护者复核
+ * 下面所有直接访问 regs[LL_DMA_NODE_CLLR_REG_OFFSET] 的代码。
+ */
 _Static_assert(LL_DMA_NODE_CLLR_REG_OFFSET == 5U, "Recheck static node format");
 
 /**
@@ -42,15 +117,25 @@ _Static_assert(LL_DMA_NODE_CLLR_REG_OFFSET == 5U, "Recheck static node format");
  */
 void dma_graph_capture_error(hal_dma_handle_t *hdma)
 {
-  /* 链接器的 IRQ 包装函数先到这里，再交给 HAL。只保存本通道的第一个硬件错误：
-   * CSR 看出错类型，CBR1 看剩余字节，CSAR/CDAR 看源和目的地址，CLLR 看当时的后继链接。
-   * HAL 处理错误后这些寄存器可能已改变，所以故障回调里再读就晚了。 */
+  /*
+   * HAL DMA 错误处理的时序很重要：
+   *
+   *   1. DMA 产生 DTE/ULE/USE 错误并进入 IRQ；
+   *   2. app_diagnostics.c 的 --wrap 入口先调用本函数；
+   *   3. 本函数保存硬件寄存器；
+   *   4. 才进入真实 HAL_DMA_IRQHandler()，由 HAL 清除错误并回调 graph_error()。
+   *
+   * 只记录第一个错误的好处是：后续 HAL 清理、连锁错误或重复 IRQ 不会
+   * 覆盖最接近根因的现场。
+   */
   DMA_Channel_TypeDef *channel = HAL_DMA_GetLLInstance(hdma);
   if ((hdma != graph_dma) || (g_dma_graph.error_snapshot_valid != 0U)
       || ((channel->CSR & (DMA_CSR_DTEF | DMA_CSR_ULEF | DMA_CSR_USEF)) == 0U))
   {
     return;
   }
+
+  /* 保存错误发生瞬间的当前通道状态，便于判断是数据搬运还是链表更新失败。 */
   g_dma_graph.error_csr = channel->CSR;
   g_dma_graph.error_ccr = channel->CCR;
   g_dma_graph.error_cbr1 = channel->CBR1;
@@ -69,7 +154,11 @@ void dma_graph_capture_error(hal_dma_handle_t *hdma)
  */
 static void graph_error(hal_dma_handle_t *hdma)
 {
-  /* 第二步才拿 HAL 解码的错误位，并停机；与上面的原始寄存器现场配套观察。 */
+  /*
+   * 这是 HAL 注册的 DMA 错误回调。
+   * 寄存器现场已经在 app_diagnostics.c 的 --wrap IRQ 入口中保存，
+   * 这里负责记录 HAL 错误位图并进入统一故障停机流程。
+   */
   ++g_dma_graph.error_count;
   g_dma_graph.error_codes = HAL_DMA_GetLastErrorCodes(hdma);
   app_fault(APP_FAULT_DMA_RUNTIME, g_dma_graph.error_codes);
@@ -87,39 +176,103 @@ typedef enum { UART_LOG, PWM_SAMPLES, DARK_HOLD } node_kind_t;
  */
 static void build_node(uint32_t index, node_kind_t kind, const void *data, uint32_t size)
 {
-  /* 看一个节点只问三件事：谁催它搬、从哪里读、写到哪里。
-   * UART_LOG：USART2 能接收下一个发送字节时，从文本取 1 字节，写 TDR。
-   * PWM_SAMPLES：TIM2 更新时，从查找表取 1 个 32 位比较值，写 CCR1，决定 PWM 脉宽。
-   * DARK_HOLD：外设、宽度和节拍与 PWM 相同，但源地址不走动，始终读零。 */
+  /*
+   * 填写一个完整的静态线性寻址节点。
+   *
+   * “静态”在这里的含义不是数据永远不能变，而是节点内的寄存器字段
+   * 在 HAL_Q 构建完成后不会由 HAL 再压缩或重新格式化。运行期间 DMA
+   * 直接从 nodes[] 读取这些寄存器镜像。
+   *
+   * 每个节点都带完整传输配置，因此同一通道能在节点边界切换 UART/TIM
+   * request、地址宽度、传输长度和源地址递增方式。
+   */
   hal_dma_node_config_t config = {0};
   const bool timer = kind != UART_LOG;
   const uint32_t source = (uint32_t)data;
   const uint32_t destination = timer ? (uint32_t)&TIM2->CCR1 : (uint32_t)&USART2->TDR;
+
+  /*
+   * request 是“谁来请求 DMA 搬运”的选择：
+   *   - timer=true  ：TIM2 更新事件，每 1 ms 消费一个 PWM 样本；
+   *   - timer=false ：USART2 TX 请求，发送一个日志字节。
+   *
+   * LPDMA1_CH0 可以使用 USART2_TX 请求，因此不需要 CPU 介入 UART 节点。
+   */
   config.xfer.request = timer ? HAL_LPDMA1_REQUEST_TIM2_UPD : HAL_LPDMA1_REQUEST_USART2_TX;
+
+  /* 本例所有数据方向都是 memory -> peripheral。 */
   config.xfer.direction = HAL_DMA_DIRECTION_MEMORY_TO_PERIPH;
+
+  /*
+   * PWM 暗态保持需要反复读取同一个 0；普通 PWM/日志则顺序读取数组或字符串。
+   * 因此只有 DARK_HOLD 节点才关闭源地址递增。
+   */
   config.xfer.src_inc = kind == DARK_HOLD ? HAL_DMA_SRC_ADDR_FIXED : HAL_DMA_SRC_ADDR_INCREMENTED;
+
+  /*
+   * 外设数据寄存器地址必须固定：
+   *   - USART2->TDR 每个字节都写同一个地址；
+   *   - TIM2->CCR1 每个 32-bit 样本也都写同一个地址。
+   */
   config.xfer.dest_inc = HAL_DMA_DEST_ADDR_FIXED;
+
+  /*
+   * USART2 是按字节发送；TIM2->CCR1 是 32-bit 寄存器。
+   * 源和目的宽度都匹配各自外设寄存器的使用方式。
+   */
   config.xfer.src_data_width = timer ? HAL_DMA_SRC_DATA_WIDTH_WORD : HAL_DMA_SRC_DATA_WIDTH_BYTE;
   config.xfer.dest_data_width = timer ? HAL_DMA_DEST_DATA_WIDTH_WORD : HAL_DMA_DEST_DATA_WIDTH_BYTE;
-  config.xfer.priority = HAL_DMA_PRIORITY_HIGH;
+
+  /*
+   * 请求模式、流控和事件模式：
+   *   - BURST：按照 LPDMA 的硬件请求突发规则处理；
+   *   - DMA：由 DMA 自己作为流控方；
+   *   - EVENT_Q：以整个队列为事件粒度，而不是每个节点都产生一次完成事件。
+   *
+   * 本例采用 HAL_DMA_StartLinkedListXfer() 的 silent 启动方式，正常传输
+   * 不依赖完成中断；错误中断仍会单独打开。
+   */
   config.hw_request_mode = HAL_DMA_HARDWARE_REQUEST_BURST;
   config.flow_ctrl_mode = HAL_DMA_FLOW_CONTROL_DMA;
   config.xfer_event_mode = HAL_DMA_LINKEDLIST_XFER_EVENT_Q;
-  /* trigger 被 MASKED：这里的 EXTI0 不参与搬运。实际节拍来自上面的 UART/TIM 请求；
-   * 板上按钮走另外的 EXTI13，只负责改链。 */
+
+  /*
+   * 触发器在本例中被屏蔽，真正的搬运节拍来自上面的硬件 request。
+   * 保留统一配置是为了让节点格式完整、明确，并与 STM32 HAL 的节点模型一致。
+   */
   config.trigger.source = HAL_LPDMA1_TRIGGER_EXTI0;
   config.trigger.polarity = HAL_DMA_TRIGGER_POLARITY_MASKED;
   config.trigger.mode = HAL_DMA_TRIGGER_SINGLE_BURST_TRANSFER;
+
+  /* 目标数据处理使用 HAL 定义的默认补齐/截断规则。 */
   config.data_handling.trunc_padd = HAL_DMA_DEST_DATA_TRUNC_LEFT_PADD_ZERO;
+
+  /* 把业务层传入的地址和字节数放入节点配置。 */
   config.src_addr = source;
   config.dest_addr = destination;
   config.size_byte = size;
-  /* HAL 要的是字节数，不是样本数。一个 PWM 样本占 4 字节，所以地址与长度都要按字对齐。 */
+
+  /*
+   * 这些检查尽量在构图阶段暴露错误：
+   *   - 节点下标不能越界；
+   *   - DMA block size 不能为 0，也不能超过 CBR1 可表达的范围；
+   *   - 32-bit TIM2 节点的源、目的地址和长度必须 4 字节对齐。
+   *
+   * UART 节点允许按字节工作，所以不要求 timer=false 时的 4 字节对齐。
+   */
   if ((index >= NODE_COUNT) || (size == 0U) || (size > 65535U)
       || (timer && (((source | destination | size) & 3U) != 0U)))
   {
     app_fault(APP_FAULT_NODE_BUILD, index);
   }
+
+  /*
+   * HAL_DMA_FillNodeConfig() 会把上面的抽象 HAL 配置编码成 DMA 节点的
+   * CTR1/CTR2/CBR1/CSAR/CDAR/CLLR 六个寄存器字段。
+   *
+   * 这里选择 HAL_DMA_NODE_LINEAR_ADDRESSING，表示 CLLR 中的后继地址
+   * 使用“相对于 CLBAR 的线性地址偏移”格式。
+   */
   app_check_status(HAL_DMA_FillNodeConfig(&nodes[index], &config,
                     HAL_DMA_NODE_LINEAR_ADDRESSING), APP_FAULT_NODE_BUILD);
 }
@@ -131,7 +284,11 @@ static void build_node(uint32_t index, node_kind_t kind, const void *data, uint3
  */
 static void uart_node(uint32_t index, const char *text)
 {
-  /* strlen 包含文字里的 CR/LF，不包含末尾的 NUL。文本在 Flash 中，不用 CPU 逐字节发。 */
+  /*
+   * 一个 uart_node 对应一条完整日志。
+   * 节点直接使用 Flash 中字符串的起始地址和精确字节数；
+   * 长度不包含字符串末尾的 NUL，因为 NUL 不应发送到串口。
+   */
   build_node(index, UART_LOG, text, strlen(text));
 }
 
@@ -144,7 +301,6 @@ static void uart_node(uint32_t index, const char *text)
  */
 static void build_ring(hal_q_t *queue, uint32_t first, uint32_t last)
 {
-  /* HAL_Q 在启动前把描述符依次相连，最后让尾节点指回队首。运行时沿链接走的是 DMA，不是 CPU。 */
   app_check_status(HAL_Q_Init(queue, &HAL_DMA_LinearAddressing_DescOps), APP_FAULT_QUEUE_BUILD);
   for (uint32_t index = first; index <= last; ++index)
   {
@@ -160,8 +316,18 @@ static void build_ring(hal_q_t *queue, uint32_t first, uint32_t last)
  */
 void dma_graph_build(void)
 {
-  /* 后继地址不是单独存一个完整指针：CLBAR 给出高 16 位，CLLR.LA 提供位 [15:2]；
-   * 最低两位因 4 字节对齐而为零。整个描述符数组必须在同一个 64 KB SRAM 窗口内。 */
+  /*
+   * 1. 检查节点数组的物理位置。
+   *
+   * CLLR 的 LA 字段只保存节点地址的低地址部分，高 16 位由 DMA 的
+   * CLBAR（Linked-list Base Address Register）提供。因此所有节点必须：
+   *   - 4 字节对齐；
+   *   - 位于 DMA 可以读取的 SRAM1；
+   *   - 完整落在本例允许的 SRAM1 范围内；
+   *   - 首地址和末地址具有相同的 CLBAR 高 16 位，也就是同一个 64 KB 窗口。
+   *
+   * 如果数组跨越窗口，DMA 根据“CLBAR + CLLR.LA”重建出的地址就会错误。
+   */
   const uint32_t first = (uint32_t)&nodes[0];
   const uint32_t last = first + sizeof(nodes) - 1U;
   if (((first & 3U) != 0U) || (first < SRAM1_BASE) || (last >= 0x20010000U)
@@ -171,23 +337,39 @@ void dma_graph_build(void)
   }
   g_dma_graph.first_address = first;
   g_dma_graph.last_address = last;
+
+  /*
+   * 2. 生成 PWM 查找表。
+   *
+   * 这些表由 pwm_waveform.c 放在可被 DMA 访问的 SRAM 中：
+   *   - fade_up    ：从 0 渐变到最大占空比；
+   *   - fade_down  ：从最大占空比渐变回 0；
+   *   - alarm_flash：亮灭交替的报警波形。
+   */
   if (!pwm_waveform_init()) { app_fault(APP_FAULT_WAVEFORM, 0U); }
 
-  /* 借用生成代码已绑定给 TIM2 更新的 LPDMA1_CH0，不启用 USART2 的另一条 DMA 通道。
-   * 两种外设都由这一条通道服务，节点决定此刻响应哪一个请求。 */
+  /*
+   * 3. CubeMX2 已将 TIM2 Update 绑定到高优先级循环 DMA 通道。
+   * 启动时传入 normal_q，由 DMA 从 N1 开始执行应用节点。
+   */
   graph_dma = mx_tim2_gethandle()->hdma[HAL_TIM_DMA_ID_UPD];
-  hal_dma_linkedlist_xfer_config_t config =
-  {
-    .priority = HAL_DMA_PRIORITY_HIGH,
-    .xfer_event_mode = HAL_DMA_LINKEDLIST_XFER_EVENT_Q
-  };
-  app_check_status(HAL_DMA_SetConfigLinkedListXfer(graph_dma, &config), APP_FAULT_DMA_CONFIG);
-  app_check_status(HAL_DMA_SetLinkedListXferExecutionMode(graph_dma, HAL_DMA_LINKEDLIST_EXECUTION_Q),
-                    APP_FAULT_DMA_CONFIG);
+
+  /* 4. 发生 DTE/ULE/USE 时由 graph_error() 统一处理。 */
   app_check_status(HAL_DMA_RegisterXferErrorCallback(graph_dma, graph_error), APP_FAULT_DMA_CONFIG);
 
-  /* 正常环：开始日志 → 渐亮 1 s → 峰值日志 → 渐暗 1 s → 结束日志 → 全暗 0.5 s。
-   * 比如看见 LED Max 是 N3 已经开始发串口；它前面的 N2 已把渐亮表搬完。 */
+  /*
+   * 5. 创建正常环的六个节点。
+   *
+   * 节点的业务含义：
+   *   N1：发送正常模式开始日志；
+   *   N2：执行 1 秒渐亮；
+   *   N3：发送 LED 达到最大亮度日志；
+   *   N4：执行 1 秒渐暗；
+   *   N5：发送正常模式周期结束日志；
+   *   N6：写入 0 占空比，保持全暗 500 ms。
+   */
+  /* 每个 PWM 节点对应一段连续的查找表。TIM2 每产生一次 update request，
+   * DMA 就取出一个 32-bit CCR1 样本，故一个样本对应一个 PWM 周期。 */
   uart_node(N1, "[NORMAL] Cycle Start\r\n");
   build_node(N2, PWM_SAMPLES, fade_up, sizeof(fade_up));
   uart_node(N3, "[NORMAL] LED Max\r\n");
@@ -195,19 +377,56 @@ void dma_graph_build(void)
   uart_node(N5, "[NORMAL] Cycle Done\r\n");
   build_node(N6, DARK_HOLD, &dark_zero,
              APP_DARK_HOLD_MS * APP_PWM_FREQUENCY_HZ / 1000U * sizeof(dark_zero));
+
+  /*
+   * 6. 用 HAL_Q 按 N1 -> N2 -> ... -> N6 的顺序插入节点。
+   *
+   * HAL_Q 并不是另一个 DMA 通道；它只是一个“构建器”，会修改每个
+   * hal_dma_node_t 的 CLLR 字段，使前一个节点指向后一个节点。
+   */
+  /*
+   * 把正常队列的尾节点 N6 指回头节点 N1，形成闭环。
+   * SetCircularLinkQ_Head() 同时设置 normal_q.p_first_circular_node，
+   * 让 HAL_DMA_StartLinkedListXfer() 知道这是循环链表。
+   */
   build_ring(&normal_q, N1, N6);
   g_dma_graph.node_count = normal_q.node_nbr;
 
-  /* 报警环只有两步：A1 发日志，A2 消耗 600 个 1 ms 样本完成四组亮灭。 */
+  /*
+   * 7. 创建报警环：
+   *   A1：发送报警日志；
+   *   A2：执行 4 次亮/灭闪烁。
+   */
   uart_node(A1, "[ALARM] Active\r\n");
   build_node(A2, PWM_SAMPLES, alarm_flash, sizeof(alarm_flash));
+
+  /* 把 A2 指回 A1，使报警环本身可以独立循环。 */
   build_ring(&alarm_q, A1, A2);
   g_dma_graph.node_count += alarm_q.node_nbr;
 
-  /* 每种模式预先算好一个完整链接字：下一节点的位置 + 需要重载的寄存器位。
-   * 上电时 N6 已经回到 N1，这里也让 A2 指向 N1。按键请求报警时才会把两者都指向 A1。 */
+  /*
+   * 8. 预先生成两个“分支出口”的完整 CLLR word。
+   *
+   * 对线性寻址节点，CLLR.LA 保存的是：
+   *
+   *       后继节点地址 & DMA_CLLR_LA
+   *
+   * 而 CLBAR 高地址部分由 DMA 通道提供。因为 N1 和 A1 与所有节点
+   * 在同一个窗口内，写入这个偏移就足够定位后继节点。
+   *
+   * LL_DMA_UPDATE_ALL 很关键：它要求 DMA 在跳转时把后继节点的全部
+   * 配置寄存器一起加载，而不是只更新地址字段。这样从 N6 跳到 A1
+   * 时，DMA 会自动从 PWM 配置切换到 UART 配置；从 A2 跳到 N1 时
+   * 也会执行反向切换。
+   */
   branch_words[APP_MODE_NORMAL] = LL_DMA_UPDATE_ALL | ((uint32_t)&nodes[N1] & DMA_CLLR_LA);
   branch_words[APP_MODE_ALARM] = LL_DMA_UPDATE_ALL | ((uint32_t)&nodes[A1] & DMA_CLLR_LA);
+
+  /*
+   * 默认从正常环开始，因此先把 A2 的出口设置为 N1。
+   * N6 -> N1 是 normal_q 构建时已经设置好的；A2 -> N1 使之后从报警
+   * 环切回正常环时也有一个安全、完整的目标。
+   */
   nodes[A2].regs[LL_DMA_NODE_CLLR_REG_OFFSET] = branch_words[APP_MODE_NORMAL];
 }
 
@@ -218,8 +437,22 @@ void dma_graph_build(void)
  */
 void dma_graph_start(void)
 {
-  /* 首节点 N1 就要写串口。先等 USART2 发送器就绪（TEACK）并允许它发 DMA 请求，
-   * 后面由链表写 TDR；不要再并行调用 HAL_UART_Transmit_DMA 抢同一个发送端。 */
+  /*
+   * 从这一刻开始，graph_dma 独占这些数据通路：
+   *   - 不要再调用 HAL_UART_Transmit_DMA()；
+   *   - 不要再调用普通的 HAL_TIM DMA 启动接口；
+   *   - 不要在 CPU 中逐次写 CCR1 或手动发送节点数据。
+   *
+   * 否则会和链表对同一外设/请求源的控制发生冲突。
+   */
+
+  /*
+   * 1. 先让 USART2 进入可发送状态。
+   *
+   * DMA 只负责把字节写入 TDR，USART 本身仍必须开启，并且要等发送器
+   * acknowledge（TEACK）就绪。等到这里完成后，再打开 UART TX DMA 请求，
+   * 可以避免链表刚启动时遇到一个尚未准备好的外设。
+   */
   LL_USART_Enable(USART2);
   uint32_t wait_start = HAL_GetTick();
   while (LL_USART_IsActiveFlag_TEACK(USART2) == 0U)
@@ -231,22 +464,44 @@ void dma_graph_start(void)
   }
   LL_USART_EnableDMAReq_TX(USART2);
 
-  /* 先写好 RAM 中的节点，再启动 DMA。普通节点完成不通知 CPU，只打开数据传输错误、
-   * 链表更新错误和用户配置错误三种中断，正常运行不用“中断接力”。 */
+  /*
+   * 2. 在启动 DMA 前完成内存屏障。
+   *
+   * __DMB() 保证 CPU 对 nodes[]、队列和 branch_words 的内存访问顺序
+   * 在启动 DMA 前已经对系统内存观察者可见，避免 DMA 看到“通道已启用
+   * 但描述符还没写完”的顺序问题。
+   */
   __DMB();
+
+  /*
+   * 3. 从 normal_q 的头节点 N1 启动链表。
+   *
+   * 该 API 使用 silent 模式启动：正常的完成事件不要求 CPU 逐节点处理；
+   * 但下面仍显式打开 DTE/ULE/USE 三类错误中断，便于发现链表或数据错误。
+   */
   app_check_status(HAL_DMA_StartLinkedListXfer(graph_dma, &normal_q), APP_FAULT_DMA_START);
+
+  /* DTE=data transfer error，ULE=update linked-list error，USE=user setting error。 */
   LL_DMA_EnableIT_DTE(LPDMA1_CH0);
   LL_DMA_EnableIT_ULE(LPDMA1_CH0);
   LL_DMA_EnableIT_USE(LPDMA1_CH0);
-  HAL_CORTEX_NVIC_DisableIRQ(LPDMA2_CH0_IRQn);
-  HAL_CORTEX_NVIC_DisableIRQ(USART2_IRQn);
-  HAL_CORTEX_NVIC_DisableIRQ(TIM2_IRQn);
+
   ++g_dma_graph.starts;
-  /* 通道就绪后，再打开 TIM2 更新请求、打开 PA5 对应的输出通道并启动计数器。 */
+
+  /*
+   * 4. 打开 TIM2 Update DMA request。
+   *
+   * 必须在 DMA 已经准备好之后再打开，避免 TIM2 提前产生 update request
+   * 而 DMA 尚未完成当前节点指针的初始化。
+   */
   LL_TIM_EnableDMAReq_UPDATE(TIM2);
+
+  /* 启动 TIM2 PWM 输出；之后每次 update request 会消费一个 PWM 样本。 */
   hal_tim_handle_t *timer = mx_tim2_gethandle();
   app_check_status(HAL_TIM_OC_StartChannel(timer, HAL_TIM_CHANNEL_1), APP_FAULT_PWM_START);
   app_check_status(HAL_TIM_Start(timer), APP_FAULT_PWM_START);
+
+  /* 到这里才允许按键回调请求运行时改链。 */
   graph_started = true;
 }
 
@@ -258,34 +513,72 @@ void dma_graph_start(void)
  */
 bool dma_graph_request_mode(app_mode_t mode)
 {
+  /*
+   * 改链只能发生在 DMA 已经完成启动之后，且 mode 必须是合法枚举值。
+   * 失败时不碰任何节点，调用者可以把它当作“请求未提交”处理。
+   */
   if (!graph_started || ((mode != APP_MODE_NORMAL) && (mode != APP_MODE_ALARM)))
   {
     ++g_dma_graph.rejected_relinks;
     return false;
   }
 
-  /* 改的是 SRAM 中 N6/A2 的下一跳，不是把正在执行的节点强行打断。
-   * 去报警：先 A2→A1（目标能自循环），再 N6→A1（原环出口接过去）；
-   * 回正常：先 N6→N1，再 A2→N1。两个写入之间的 DMB 保证写入顺序。
-   * 临时关 CPU 中断不等于暂停 DMA：若旧链接已被取走，可能要等下次经过出口才切换。 */
+  /*
+   * 运行时改链的关键不在于“同时写两个寄存器”，而在于写入顺序。
+   *
+   * 假设当前在正常环，想切到报警环：
+   *
+   *   1. 先把 A2 -> A1，确保报警环已经闭合；
+   *   2. 再把 N6 -> A1，把正常环的出口接到报警环入口。
+   *
+   * 假设当前在报警环，想切回正常环：
+   *
+   *   1. 先把 N6 -> N1，确保正常环已经闭合；
+   *   2. 再把 A2 -> N1，把报警环的出口接到正常环入口。
+   *
+   * 这样即使 DMA 正好在两个写操作之间读取了其中一个出口，也只会
+   * 进入一个已经闭合的环，最终一定会收敛到目标模式。
+   */
   uint32_t primask = __get_PRIMASK();
+
+  /*
+   * EXTI 按键回调和 DMA 错误 IRQ 都可能访问相关状态。
+   * 临界区保证两个 CLLR word 不会被其它中断在中间插入操作。
+   * 原来的 PRIMASK 会在函数结束时恢复，而不是无条件开启中断。
+   */
   __disable_irq();
+
+  /*
+   * 对静态线性节点，CLLR 位于 regs[5]。
+   * volatile 同时表达两个意图：
+   *   - 编译器不能把写操作优化掉或合并掉；
+   *   - 这些内存可能被 DMA 硬件异步读取。
+   */
   volatile uint32_t *normal_link = &nodes[N6].regs[LL_DMA_NODE_CLLR_REG_OFFSET];
   volatile uint32_t *alarm_link = &nodes[A2].regs[LL_DMA_NODE_CLLR_REG_OFFSET];
   uint32_t word = branch_words[mode];
+
   if (mode == APP_MODE_ALARM)
   {
+    /* 先闭合报警环 A2 -> A1，再打开正常环出口 N6 -> A1。 */
     *alarm_link = word;
     __DMB();
     *normal_link = word;
   }
   else
   {
+    /* 先闭合正常环 N6 -> N1，再打开报警环出口 A2 -> N1。 */
     *normal_link = word;
     __DMB();
     *alarm_link = word;
   }
-  /* 等写入完成，再记录请求并恢复原中断屏蔽状态；relinks 增加不是硬件切换完成的回执。 */
+
+  /*
+   * __DMB() 保证两个内存写入的顺序对 DMA 可见；
+   * __DSB() 进一步等待这些显式内存访问完成，再恢复中断。
+   * 屏障不会撤回 DMA 已经取走的旧链接。按键后以串口出现新模式的第一条日志为准，
+   * 不要把 relinks 增加的时刻当作 PWM 已经切换，也不应为切换再启动一次 DMA。
+   */
   __DSB();
   ++g_dma_graph.relinks;
   __set_PRIMASK(primask);

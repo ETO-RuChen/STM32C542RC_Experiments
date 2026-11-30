@@ -27,15 +27,11 @@ target_include_directories(${CMAKE_PROJECT_NAME} PUBLIC
   Drivers_App
 )
 
-target_compile_options(${CMAKE_PROJECT_NAME} PUBLIC
-  "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/Config/app_hal_overrides.h"
-)
-
 target_link_options(${CMAKE_PROJECT_NAME} PUBLIC
   "LINKER:--wrap=mx_tim2_init"
   "LINKER:--wrap=mx_usart2_uart_init"
   "LINKER:--wrap=HAL_DMA_Init"
-  "LINKER:--wrap=HAL_DMA_SetConfigPeriphDirectXfer"
+  "LINKER:--wrap=HAL_DMA_SetConfigPeriphLinkedListCircularXfer"
   "LINKER:--wrap=HAL_DMA_IRQHandler"
 )
 

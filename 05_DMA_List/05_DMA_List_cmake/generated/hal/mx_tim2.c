@@ -25,6 +25,7 @@
 /* Private functions prototype------------------------------------------------*/
 /* Exported variables by reference--------------------------------------------*/
 static hal_tim_handle_t hTIM2;
+static hal_dma_node_t DMA_Node_TIM2_UPD;
 static hal_dma_handle_t hLPDMA1_CH0;
 
 /* Exported function definition ----------------------------------------------*/
@@ -128,9 +129,9 @@ hal_tim_handle_t *mx_tim2_init(void)
   xfer_cfg_tim2_upd_dma.dest_inc        = HAL_DMA_DEST_ADDR_FIXED;
   xfer_cfg_tim2_upd_dma.src_data_width  = HAL_DMA_SRC_DATA_WIDTH_WORD;
   xfer_cfg_tim2_upd_dma.dest_data_width = HAL_DMA_DEST_DATA_WIDTH_WORD;
-  xfer_cfg_tim2_upd_dma.priority        = HAL_DMA_PRIORITY_LOW_WEIGHT_LOW;
+  xfer_cfg_tim2_upd_dma.priority        = HAL_DMA_PRIORITY_HIGH;
 
-  if (HAL_DMA_SetConfigPeriphDirectXfer(&hLPDMA1_CH0, &xfer_cfg_tim2_upd_dma) != HAL_OK)
+  if (HAL_DMA_SetConfigPeriphLinkedListCircularXfer(&hLPDMA1_CH0, &DMA_Node_TIM2_UPD, &xfer_cfg_tim2_upd_dma) != HAL_OK)
   {
     return NULL;
   }

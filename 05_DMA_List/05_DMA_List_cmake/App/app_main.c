@@ -14,8 +14,6 @@
 
 volatile app_diagnostics_t g_app_diagnostics;
 volatile bsp_button_diagnostics_t g_button_diagnostics;
-static const hal_exti_trigger_t button_edge = APP_BUTTON_ACTIVE_HIGH
-    ? HAL_EXTI_TRIGGER_RISING : HAL_EXTI_TRIGGER_FALLING;
 
 /**
  * @brief 在 EXTI13 中断中对 B1 按下边沿消抖，通过后提交正常环或报警环的切换请求。
@@ -27,7 +25,7 @@ static void button_trigger(hal_exti_handle_t *hexti, hal_exti_trigger_t trigger)
   /* 此回调只注册在 PC13 的 EXTI13。HAL 报告的边沿可以含多个标志，
    * 只处理代表按下的一侧；释放不应把模式再切回去。 */
   (void)hexti;
-  if (((uint32_t)trigger & (uint32_t)button_edge) == 0U)
+  if (((uint32_t)trigger & HAL_EXTI_TRIGGER_RISING) == 0U)
   {
     return;
   }
@@ -64,37 +62,12 @@ static void button_trigger(hal_exti_handle_t *hexti, hal_exti_trigger_t trigger)
 }
 
 /**
- * @brief 将 TIM6 配为 40 ms 单脉冲计时器，并为 B1 使能 EXTI13 按键回调。
- * @note 请在 DMA 链表启动后调用。时钟不能正确分频或 EXTI 设置失败时进入故障等待。
+ * @brief DMA 链表启动后接入 B1 中断。TIM6 单脉冲和 PC13 上升沿已由 CubeMX2 初始化。
  */
 static void start_button(void)
 {
-  /* PSC 存放“分频数减一”。只有能整除且结果装得进 16 位 PSC，
-   * TIM6 的一个计数才确实是 1 / 10 kHz = 0.1 ms。 */
-  const uint32_t clock_hz = HAL_RCC_TIM_GetKernelClkFreq(TIM6);
-  const uint32_t divider = clock_hz / APP_DEBOUNCE_TIMER_HZ;
-  if ((clock_hz % APP_DEBOUNCE_TIMER_HZ != 0U) || (divider == 0U) || (divider > 65536U))
-  {
-    app_fault(APP_FAULT_BUTTON_START, HAL_ERROR);
-  }
-  HAL_RCC_TIM6_EnableClock();
-  HAL_RCC_TIM6_Reset();
-  HAL_CORTEX_NVIC_DisableIRQ(TIM6_IRQn);
-  /* 40 ms 共 400 个计数；从 0 数到 ARR=399。强制一次更新以装入分频值，
-   * 清掉这次更新的标志后等待按键启动。到期只需硬件停表，不用 IRQ 唤醒 CPU。 */
-  LL_TIM_SetPrescaler(TIM6, divider - 1U);
-  LL_TIM_SetAutoReload(TIM6, APP_BUTTON_DEBOUNCE_MS * APP_DEBOUNCE_TIMER_HZ / 1000U - 1U);
-  LL_TIM_EnableOnePulseMode(TIM6);
-  LL_TIM_GenerateEvent_UPDATE(TIM6);
-  LL_TIM_ClearFlag_UPDATE(TIM6);
-
-  /* 复用 CubeMX2 配好的 GPIOC/EXTI13 路由和 NVIC，只调整有效边沿。
-   * 先注册回调并清除旧挂起标志，最后才允许新的边沿通知应用。 */
+  /* 先注册回调并清除旧挂起标志，最后允许新的按键边沿触发模式切换。 */
   hal_exti_handle_t *hexti = mx_gpio_default_exti13_gethandle();
-  hal_exti_config_t config;
-  HAL_EXTI_GetConfig(hexti, &config);
-  config.trigger = button_edge;
-  app_check_status(HAL_EXTI_SetConfig(hexti, &config), APP_FAULT_BUTTON_START);
   app_check_status(HAL_EXTI_RegisterTriggerCallback(hexti, button_trigger), APP_FAULT_BUTTON_START);
   HAL_EXTI_ClearPending(hexti, HAL_EXTI_TRIGGER_RISING_FALLING);
   app_check_status(HAL_EXTI_Enable(hexti, HAL_EXTI_MODE_INTERRUPT), APP_FAULT_BUTTON_START);

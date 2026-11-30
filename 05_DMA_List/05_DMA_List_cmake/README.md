@@ -39,9 +39,11 @@ cube cmake --build --preset debug_GCC_NUCLEO-C542RC
 | `App/app_main.c` | 启动 DMA 图、等待中断，处理 PC13/EXTI、TIM6 消抖和模式请求 |
 | `App/app_diagnostics.c` | 初始化失败分类、DMA 错误采集入口和故障停机 |
 | `Drivers_App/dma_graph.c` | 8 个节点的日志、PWM 数据源、两个环及其启动和切换 |
+| `Docs/dma_graph_guide.md` | 面向初学者的 DMA 链表、节点、CLLR 和改链说明 |
 | `Drivers_App/pwm_waveform.c` | 呼吸灯和报警闪烁查找表 |
-| `Config/app_config.h` | 时钟、PWM、波形和消抖参数 |
+| `Config/app_config.h` | TIM2 节拍校验值、灯效时长和串口启动超时 |
+| `generated/hal/mx_tim6.c` | B1 消抖的 40 ms 单脉冲定时器，由 CubeMX2 生成 |
 
 生成的 HAL、CMSIS、启动文件和链接文件位于 `generated/`、`arch/`、`stm32c5xx_dfp/`、`stm32c5xx_drivers/`、`utilities/` 和 `user_modifiable/`，不要手动删除。
 
-重新生成 CubeMX2 文件后，应检查根 `CMakeLists.txt` 中的强制包含、GNU `--wrap` 配置和自定义源文件，并重新构建。
+HAL 链表和错误记录开关由 `05_DMA_List.ioc2` 生成。重新导出后，检查根 `CMakeLists.txt` 中的自定义源文件和 GNU `--wrap` 诊断入口，再构建固件。

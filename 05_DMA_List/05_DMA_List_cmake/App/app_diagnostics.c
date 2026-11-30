@@ -16,8 +16,8 @@
 hal_tim_handle_t *__real_mx_tim2_init(void);
 hal_uart_handle_t *__real_mx_usart2_uart_init(void);
 hal_status_t __real_HAL_DMA_Init(hal_dma_handle_t *hdma, hal_dma_channel_t instance);
-hal_status_t __real_HAL_DMA_SetConfigPeriphDirectXfer(hal_dma_handle_t *hdma,
-                                                    const hal_dma_direct_xfer_config_t *config);
+hal_status_t __real_HAL_DMA_SetConfigPeriphLinkedListCircularXfer(hal_dma_handle_t *hdma,
+    hal_dma_node_t *node, const hal_dma_direct_xfer_config_t *config);
 void __real_HAL_DMA_IRQHandler(hal_dma_handle_t *hdma);
 
 /**
@@ -120,24 +120,23 @@ hal_uart_handle_t *__wrap_mx_usart2_uart_init(void)
  */
 hal_status_t __wrap_HAL_DMA_Init(hal_dma_handle_t *hdma, hal_dma_channel_t instance)
 {
-  /* ③ 两个外设的生成代码都会初始化各自的 DMA 通道；此时还能取得原始 HAL 状态。 */
+  /* mx_tim2_init() 在此初始化唯一的 LPDMA1_CH0。 */
   hal_status_t status = __real_HAL_DMA_Init(hdma, instance);
   if (status != HAL_OK) { init_failed(APP_FAULT_DMA_INIT, (uint32_t)status); }
   return status;
 }
 
 /**
- * @brief 转发启动阶段的 DMA 外设直接传输配置；若失败，保留原始 HAL 状态。
- * @param[in,out] hdma 已初始化的通道句柄；HAL 据此定位通道，并在成功时更新模式和状态。
- * @param[in] config 生成代码提供的直接传输参数，包括请求源、方向和数据宽度。
- * @return 原样返回 HAL_DMA_SetConfigPeriphDirectXfer() 的状态，成功为 HAL_OK。
+ * @brief 记录 TIM2 的循环 DMA 配置失败时的 HAL 状态。
+ * @param[in,out] hdma TIM2 Update 绑定的通道句柄。
+ * @param[out] node CubeMX2 为通道创建的初始循环节点。
+ * @param[in] config TIM2 Update 请求、传输宽度和通道优先级。
+ * @return HAL 初始化循环通道的原始状态。
  */
-hal_status_t __wrap_HAL_DMA_SetConfigPeriphDirectXfer(hal_dma_handle_t *hdma,
-                                                    const hal_dma_direct_xfer_config_t *config)
+hal_status_t __wrap_HAL_DMA_SetConfigPeriphLinkedListCircularXfer(hal_dma_handle_t *hdma,
+    hal_dma_node_t *node, const hal_dma_direct_xfer_config_t *config)
 {
-  /* ④ 生成代码先配置直接传输；本实验稍后才将 TIM2 的 DMA 改成链表模式。
-   * 即使还没开始建链，这一步也可能出错，所以要在这里保留返回值。 */
-  hal_status_t status = __real_HAL_DMA_SetConfigPeriphDirectXfer(hdma, config);
+  hal_status_t status = __real_HAL_DMA_SetConfigPeriphLinkedListCircularXfer(hdma, node, config);
   if (status != HAL_OK) { init_failed(APP_FAULT_DMA_INIT, (uint32_t)status); }
   return status;
 }

@@ -76,7 +76,7 @@ extern "C" {
 /**
   * @brief Run time parameter check activation
   */
-#define USE_HAL_CHECK_PARAM                     0U
+#define USE_HAL_CHECK_PARAM                     1U
 #define USE_HAL_SECURE_CHECK_PARAM              0U
 /**
   * @}
@@ -124,7 +124,7 @@ extern "C" {
 #define USE_HAL_AES_CTR_ALGO                    0U
 #define USE_HAL_AES_GCM_GMAC_ALGO               0U
 #define USE_HAL_AES_CCM_ALGO                    0U
-#define USE_HAL_AES_SUSPEND_RESUME              0U
+#define USE_HAL_AES_SUSPEND_RESUME              1U
 #define USE_HAL_AES_RNG_RECOVERY                1U
 /**
   * @}
@@ -237,8 +237,8 @@ extern "C" {
 #define USE_HAL_DMA_MODULE                      1U
 #define USE_HAL_DMA_CLK_ENABLE_MODEL            HAL_CLK_ENABLE_NO
 #define USE_HAL_DMA_USER_DATA                   0U
-#define USE_HAL_DMA_GET_LAST_ERRORS             0U
-#define USE_HAL_DMA_LINKEDLIST                  0U
+#define USE_HAL_DMA_GET_LAST_ERRORS             1U
+#define USE_HAL_DMA_LINKEDLIST                  1U
 /**
   * @}
   */
@@ -293,19 +293,19 @@ extern "C" {
 #define USE_HAL_FLASH_USER_DATA                 0U
 #define USE_HAL_FLASH_GET_LAST_ERRORS           0U
 /* Use the FLASH program by address feature */
-#define USE_HAL_FLASH_PROGRAM_BY_ADDR           0U
+#define USE_HAL_FLASH_PROGRAM_BY_ADDR           1U
 /* Use the FLASH erase by address feature */
-#define USE_HAL_FLASH_ERASE_BY_ADDR             0U
+#define USE_HAL_FLASH_ERASE_BY_ADDR             1U
 /* Use the FLASH erase by PAGE feature */
-#define USE_HAL_FLASH_ERASE_PAGE                0U
+#define USE_HAL_FLASH_ERASE_PAGE                1U
 /* Use the FLASH bank erase feature */
-#define USE_HAL_FLASH_ERASE_BANK                0U
+#define USE_HAL_FLASH_ERASE_BANK                1U
 /* Use the FLASH mass erase feature */
-#define USE_HAL_FLASH_MASS_ERASE                0U
+#define USE_HAL_FLASH_MASS_ERASE                1U
 /* Use ECC errors handling APIs */
-#define USE_HAL_FLASH_ECC                       0U
+#define USE_HAL_FLASH_ECC                       1U
 /* Use FLASH HAL API for EDATA */
-#define USE_HAL_FLASH_OB_EDATA                  0U
+#define USE_HAL_FLASH_OB_EDATA                  1U
 /**
   * @}
   */
@@ -459,10 +459,10 @@ extern "C" {
 #define USE_HAL_PCD_REGISTER_CALLBACKS          0U
 #define USE_HAL_PCD_USER_DATA                   0U
 #define USE_HAL_PCD_GET_LAST_ERRORS             0U
-#define USE_HAL_PCD_USB_DOUBLE_BUFFER           0U
-#define USE_HAL_PCD_USB_LPM                     0U
-#define USE_HAL_PCD_USB_BCD                     0U
-#define USE_HAL_PCD_USB_EP_TYPE_ISOC            0U
+#define USE_HAL_PCD_USB_DOUBLE_BUFFER           1U
+#define USE_HAL_PCD_USB_LPM                     1U
+#define USE_HAL_PCD_USB_BCD                     1U
+#define USE_HAL_PCD_USB_EP_TYPE_ISOC            1U
 #define USE_HAL_PCD_MAX_ENDPOINT_NB             8U
 /**
   * @}
@@ -622,7 +622,7 @@ extern "C" {
 #define USE_HAL_UART_CLK_ENABLE_MODEL           HAL_CLK_ENABLE_NO
 #define USE_HAL_UART_REGISTER_CALLBACKS         0U
 #define USE_HAL_UART_USER_DATA                  0U
-#define USE_HAL_UART_GET_LAST_ERRORS            0U
+#define USE_HAL_UART_GET_LAST_ERRORS            1U
 #define USE_HAL_UART_DMA                        1U
 /**
   * @}
