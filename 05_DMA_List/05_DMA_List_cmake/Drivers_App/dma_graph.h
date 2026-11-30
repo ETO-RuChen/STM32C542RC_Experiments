@@ -1,8 +1,6 @@
-#ifndef DMA_GRAPH_H
-#define DMA_GRAPH_H
-
-/*
- * 这个头文件是本例 DMA 链表“应用层封装”的公开接口。
+/**
+ * @file dma_graph.h
+ * @brief 八节点 DMA 链表的启动、按键切换和故障记录接口。
  *
  * 对初学者来说，可以先把本文件中的几个名词这样理解：
  *
@@ -15,21 +13,19 @@
  *       DMA 完成当前节点后，会自动加载下一个节点的配置，CPU 不需要逐节点
  *       调用 HAL_DMA_Start...()。
  *
- *   - graph（图）：
- *       本例不只有一条单向链，而是有“正常环”和“报警环”两条闭环，
- *       并且可以通过修改两个出口节点的 CLLR，在运行中切换这两条环。
+ *   - graph（图）：八个节点及其连接关系。正常环和报警环共享一条 DMA 通道。
+ *       启动时两个环各自闭合；按下 B1 后让两个出口都指向目标环入口。
  *
  * 具体的节点布局、CLLR 地址编码和运行时改链过程见：
  *   Docs/dma_graph_guide.md
  */
+#ifndef DMA_GRAPH_H
+#define DMA_GRAPH_H
 
 #include <stdint.h>
 #include <stdbool.h>
 #include "app_mode.h"
 #include "stm32_hal.h"
-
-/* 上板可先看 g_dma_graph 的三个数：node_count 应为 8、starts 应保持 1、error_count 应为 0。
- * 再按 B1，relinks 记录成功提交的改链请求；新环是否已到达，看串口的 [ALARM] / [NORMAL]。 */
 
 /**
  * @brief 单通道 DMA 图的运行统计、地址信息和首个错误现场。
@@ -42,7 +38,7 @@ typedef struct
 {
   uint32_t node_count;           /**< 两条环合计的节点数量：正常环 6 个，报警环 2 个。 */
   uint32_t first_address;        /**< nodes[] 首地址；用于检查节点是否位于可访问 SRAM。 */
-  uint32_t last_address;         /**< nodes[] 最后一个字节地址；与首地址一起检查 64 KB link 窗口。 */
+  uint32_t last_address;         /**< nodes[] 最后一个字节地址；与首地址一起检查 SRAM 的 64 KiB 链接窗口。 */
   uint32_t starts;               /**< 调用 HAL_DMA_StartLinkedListXfer() 的次数；正常运行应为 1。 */
   uint32_t error_count;          /**< DMA 错误回调进入次数。 */
   uint32_t error_codes;          /**< HAL_DMA_GetLastErrorCodes() 返回的 HAL 错误位图。 */
@@ -54,11 +50,13 @@ typedef struct
   uint32_t error_snapshot_valid; /**< 首个 DMA 错误寄存器快照是否已经保存：1 表示有效。 */
   uint32_t error_csr;            /**< DMA CSR（Channel Status Register）错误快照。 */
   uint32_t error_ccr;            /**< DMA CCR（Channel Control Register）错误快照。 */
-  uint32_t error_cbr1;           /**< DMA CBR1（Block number/data remaining）错误快照。 */
+  uint32_t error_cbr1;           /**< CBR1 错误快照；BNDT 字段给出当前块剩余的传输字节数。 */
   uint32_t error_ctr1;           /**< DMA CTR1（地址递增、数据宽度等）错误快照。 */
   uint32_t error_ctr2;           /**< DMA CTR2（请求源、方向、触发等）错误快照。 */
 } dma_graph_diagnostics_t;
 
+/** 调试器中预期 node_count=8、starts=1、error_count=0。按键提交后 relinks 增加；
+ *  串口出现目标模式的第一条日志时，DMA 已经到达新环。 */
 extern volatile dma_graph_diagnostics_t g_dma_graph;
 
 /**
@@ -68,7 +66,7 @@ extern volatile dma_graph_diagnostics_t g_dma_graph;
  *   1. 生成 PWM 查找表；
  *   2. 为 N1～N6、A1～A2 填写 DMA 节点寄存器镜像；
  *   3. 使用 HAL_Q 把节点连接成两个闭环；
- *   4. 预先生成 NORMAL/ALARM 两个出口所需的 CLLR word。
+ *   4. 留存 N6→N1、A2→A1 的原始 CLLR 链接字，供按键切换时复用。
  *
  * 必须在 dma_graph_start() 之前调用，且应当只调用一次。
  */

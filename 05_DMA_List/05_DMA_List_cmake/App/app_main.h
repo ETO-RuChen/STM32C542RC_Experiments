@@ -1,3 +1,10 @@
+/**
+ * @file app_main.h
+ * @brief 应用启动接口、故障码和调试器可读取的运行记录。
+ *
+ * 调试时先读 g_app_diagnostics 的 ready 与 fault。按键问题继续看
+ * g_button_diagnostics；DMA 运行期故障继续看 dma_graph.h 中的 g_dma_graph。
+ */
 #ifndef APP_MAIN_H
 #define APP_MAIN_H
 
@@ -5,26 +12,26 @@
 #include "stm32_hal.h"
 #include "app_mode.h"
 
-/** 按失败步骤分类，而不是 HAL 自身的错误码。具体返回值或寄存器值另存在 fault_detail。 */
+/** 按实验步骤分类的故障码。fault_detail 记录该次失败的返回值、寄存器值或节点信息。 */
 typedef enum
 {
-  APP_FAULT_NONE = 0,
-  APP_FAULT_SYSTEM_INIT,
-  APP_FAULT_PWM_CONFIGURATION,
-  APP_FAULT_PWM_START,
+  APP_FAULT_NONE = 0,          /**< 尚未记录故障；静态诊断区的复位初值。 */
+  APP_FAULT_SYSTEM_INIT,       /**< mx_system_init() 失败，未得到更具体的初始化类别。 */
+  APP_FAULT_PWM_CONFIGURATION, /**< TIM2 输入时钟、PSC 或 ARR 与样点设计不符。 */
+  APP_FAULT_PWM_START,         /**< 启动 TIM2 通道 1 输出或定时器计数失败。 */
   APP_FAULT_UART_TX,           /**< 启动前等不到发送器就绪，detail 是 USART2->ISR。 */
-  APP_FAULT_BUTTON_START,
-  APP_FAULT_DMA_CONFIG,
-  APP_FAULT_DMA_START,
+  APP_FAULT_BUTTON_START,      /**< EXTI13 回调登记或线路中断使能失败。 */
+  APP_FAULT_DMA_CONFIG,        /**< 为主 DMA 通道登记运行期错误回调失败。 */
+  APP_FAULT_DMA_START,         /**< HAL 未能从正常队列的首节点启动链表。 */
   APP_FAULT_DMA_RUNTIME,       /**< 通道运行中出错；结合 g_dma_graph 的首错快照看。 */
   APP_FAULT_NODE_MEMORY,       /**< 节点数组的对齐、SRAM 范围或链接地址窗口不符合要求。 */
   APP_FAULT_NODE_BUILD,        /**< 节点参数不合法，或 HAL 无法编码这个节点。 */
-  APP_FAULT_QUEUE_BUILD,       /**< 起队列、依次接入节点或首尾成环的 HAL 调用失败。 */
-  APP_FAULT_WAVEFORM,
-  APP_FAULT_ILLEGAL_RELINK,
-  APP_FAULT_UART_INIT,
-  APP_FAULT_TIM_INIT,
-  APP_FAULT_DMA_INIT
+  APP_FAULT_QUEUE_BUILD,       /**< 初始化队列、接入节点或首尾成环的 HAL 调用失败。 */
+  /* 原波形校验码 12 已停用；保留后续编号，便于与历史调试记录对照。 */
+  APP_FAULT_ILLEGAL_RELINK = 13, /**< DMA 尚未启动或模式无效，出口修改请求被拒绝。 */
+  APP_FAULT_UART_INIT,         /**< CubeMX2 的 USART2 初始化函数返回 NULL。 */
+  APP_FAULT_TIM_INIT,          /**< CubeMX2 的 TIM2 初始化函数返回 NULL。 */
+  APP_FAULT_DMA_INIT           /**< TIM2 初始化期间，DMA 初始化或循环传输配置失败。 */
 } app_fault_t;
 
 /** 可直接放进调试器 Watch 的应用记录。它与 DMA 通道寄存器快照分开，

@@ -1,8 +1,7 @@
 /**
   ******************************************************************************
-  * file           : main.h
-  * brief          : Header for main.c file.
-  *                  This file contains the common defines of the application.
+  * @file main.h
+  * @brief 应用入口使用的 CubeMX2 系统初始化接口。
   ******************************************************************************
   *
   * Copyright (c) 2025 STMicroelectronics.
@@ -14,25 +13,10 @@
   *
   ******************************************************************************
   */
-/* Define to prevent recursive inclusion -------------------------------------*/
 #ifndef MAIN_H
 #define MAIN_H
 
-/* Includes ------------------------------------------------------------------*/
-#include "mx_hal_def.h"
+/* 生成头声明 mx_system_init()，并引入它的返回类型 system_status_t 与 SYSTEM_OK。 */
 #include "mx_system.h"
-
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
-
-/* Exported types ------------------------------------------------------------*/
-/* Exported constants --------------------------------------------------------*/
-/* Exported macros -----------------------------------------------------------*/
-/* Exported functions ------------------------------------------------------- */
-
-#ifdef __cplusplus
-}
-#endif /* __cplusplus */
 
 #endif /* MAIN_H */

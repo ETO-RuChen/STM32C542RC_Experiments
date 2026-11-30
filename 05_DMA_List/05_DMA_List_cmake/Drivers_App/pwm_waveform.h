@@ -1,7 +1,10 @@
+/**
+ * @file pwm_waveform.h
+ * @brief 灯效查找表及其大小。dma_graph.c 用这些数组的地址和字节数构造 PWM 节点。
+ */
 #ifndef PWM_WAVEFORM_H
 #define PWM_WAVEFORM_H
 
-#include <stdbool.h>
 #include <stdint.h>
 #include "app_config.h"
 
@@ -15,17 +18,16 @@ enum
   ALARM_SAMPLES = 2U * ALARM_HALF_SAMPLES * APP_ALARM_FLASH_COUNT
 };
 
-/* N2、N4、A2 的数据源。数组元素是要写入 TIM2->CCR1 的比较值，不是
- * 占空比的百分数。节点使用 sizeof(数组) 传入字节数，每个样本占 4 字节。 */
-extern uint32_t fade_up[FADE_UP_SAMPLES];
-extern uint32_t fade_down[FADE_DOWN_SAMPLES];
-extern uint32_t alarm_flash[ALARM_SAMPLES];
+/* 节点使用 sizeof(数组) 传入字节数，每个 CCR1 样本占 4 字节。 */
+extern uint32_t fade_up[FADE_UP_SAMPLES];       /**< N2：从 0 逐步升至峰值。 */
+extern uint32_t fade_down[FADE_DOWN_SAMPLES];   /**< N4：从峰值逐步降到 0。 */
+extern uint32_t alarm_flash[ALARM_SAMPLES];    /**< A2：交替输出一段峰值和一段 0。 */
 
 /**
- * @brief 建链时一次性生成渐亮、渐暗和报警的 CCR1 样本；报警表只取 0 和峰值。
- * @retval true 三张表均已就绪。
- * @retval false 渐变样本超出 CCR1 上限；调用者以 APP_FAULT_WAVEFORM 停机。
+ * @brief 填充以上三张表，供后续的 DMA 节点连续读取。
+ * @note dma_graph_build() 在首次启动 DMA 前调用一次。之后两种灯效复用同一批样本，
+ *       按键仅改变链表出口，无需在中断中重新计算或覆盖还在播放的表。
  */
-bool pwm_waveform_init(void);
+void pwm_waveform_init(void);
 
 #endif

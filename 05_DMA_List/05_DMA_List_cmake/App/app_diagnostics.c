@@ -2,17 +2,17 @@
  * @file app_diagnostics.c
  * @brief 用 GNU ld --wrap 截获初始化失败，并在 HAL 清通道前保存 DMA 现场。
  *
- * 这样无需直接修改 CubeMX2 生成的 mx_tim2.c、mx_usart2.c 或 HAL IRQ 源码。
  * 例如链接参数 --wrap=HAL_DMA_Init 把其他目标文件对该函数的引用转到
- * __wrap_HAL_DMA_Init；其中的 __real_HAL_DMA_Init 才调用真正的 HAL 实现。
- * 前四个包装入口原样返回句柄或状态，只在出错时补记信息；第五个针对运行中断。
- * 更换 HAL 版本、链接器或函数名后，必须同步复核 CMake 中的 --wrap 入口。
+ * __wrap_HAL_DMA_Init；其中的 __real_HAL_DMA_Init 才调用原有 HAL 实现。
+ * TIM2 初始化还会调用 DMA 初始化。内层先记录具体错误，外层向 main 返回系统状态。
+ * 运行阶段另从 DMA 通道中断取一次寄存器快照，方便调试器定位哪一步搬运出错。
  */
 #include "app_main.h"
 #include "dma_graph.h"
 #include "mx_tim2.h"
 #include "mx_usart2.h"
 
+/* 这些符号由 GNU 链接器根据根 CMakeLists.txt 的 --wrap 选项解析；签名与原函数一致。 */
 hal_tim_handle_t *__real_mx_tim2_init(void);
 hal_uart_handle_t *__real_mx_usart2_uart_init(void);
 hal_status_t __real_HAL_DMA_Init(hal_dma_handle_t *hdma, hal_dma_channel_t instance);
@@ -94,9 +94,11 @@ static void init_failed(app_fault_t fault, uint32_t detail)
  */
 hal_tim_handle_t *__wrap_mx_tim2_init(void)
 {
-  /* ① 生成的 TIM2 初始化用 NULL 表示失败，本入口把它标为定时器初始化错误。 */
   hal_tim_handle_t *handle = __real_mx_tim2_init();
-  if (handle == NULL) { init_failed(APP_FAULT_TIM_INIT, HAL_ERROR); }
+  if (handle == NULL)
+  {
+    init_failed(APP_FAULT_TIM_INIT, HAL_ERROR);
+  }
   return handle;
 }
 
@@ -106,9 +108,11 @@ hal_tim_handle_t *__wrap_mx_tim2_init(void)
  */
 hal_uart_handle_t *__wrap_mx_usart2_uart_init(void)
 {
-  /* ② 同样的 NULL 若来自 USART2，则应标为串口初始化错误，而不是 PWM 故障。 */
   hal_uart_handle_t *handle = __real_mx_usart2_uart_init();
-  if (handle == NULL) { init_failed(APP_FAULT_UART_INIT, HAL_ERROR); }
+  if (handle == NULL)
+  {
+    init_failed(APP_FAULT_UART_INIT, HAL_ERROR);
+  }
   return handle;
 }
 
@@ -122,7 +126,10 @@ hal_status_t __wrap_HAL_DMA_Init(hal_dma_handle_t *hdma, hal_dma_channel_t insta
 {
   /* mx_tim2_init() 在此初始化唯一的 LPDMA1_CH0。 */
   hal_status_t status = __real_HAL_DMA_Init(hdma, instance);
-  if (status != HAL_OK) { init_failed(APP_FAULT_DMA_INIT, (uint32_t)status); }
+  if (status != HAL_OK)
+  {
+    init_failed(APP_FAULT_DMA_INIT, (uint32_t)status);
+  }
   return status;
 }
 
@@ -137,7 +144,10 @@ hal_status_t __wrap_HAL_DMA_SetConfigPeriphLinkedListCircularXfer(hal_dma_handle
     hal_dma_node_t *node, const hal_dma_direct_xfer_config_t *config)
 {
   hal_status_t status = __real_HAL_DMA_SetConfigPeriphLinkedListCircularXfer(hdma, node, config);
-  if (status != HAL_OK) { init_failed(APP_FAULT_DMA_INIT, (uint32_t)status); }
+  if (status != HAL_OK)
+  {
+    init_failed(APP_FAULT_DMA_INIT, (uint32_t)status);
+  }
   return status;
 }
 
@@ -147,9 +157,8 @@ hal_status_t __wrap_HAL_DMA_SetConfigPeriphLinkedListCircularXfer(hal_dma_handle
  */
 void __wrap_HAL_DMA_IRQHandler(hal_dma_handle_t *hdma)
 {
-  /* ⑤ 此处的顺序与初始化包装相反：先让 dma_graph_capture_error 检查
-   * 是否为本图的首个传输/取链/配置错误，保存状态、地址和链接寄存器；
-   * 再交给真正的 HAL 清理通道并回调。回来才读可能已不是出错时的值。 */
+  /* 先捕获状态、地址和链接寄存器。真实 IRQ 处理函数随后清标志并可能进入不返回的
+   * graph_error() 故障回调，届时已无法从包装函数补读现场。 */
   dma_graph_capture_error(hdma);
   __real_HAL_DMA_IRQHandler(hdma);
 }

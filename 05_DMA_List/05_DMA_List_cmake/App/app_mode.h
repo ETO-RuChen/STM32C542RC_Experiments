@@ -1,9 +1,12 @@
+/**
+ * @file app_mode.h
+ * @brief B1 按键与 DMA 节点共用的灯效模式，供两端使用同一组取值。
+ */
 #ifndef APP_MODE_H
 #define APP_MODE_H
 
-/** DMA 硬件图的两种目标模式，同时用作 branch_words[] 的下标。
- * 切换的实质是改两个出口（N6、A2）各自的后继节点，不是重启外设或中止
- * 正在搬运的波形。复位后默认请求 NORMAL，按键在这两个目标间交替选择。 */
+/** 值 0、1 同时是 branch_words[] 的下标。复位后从 NORMAL 开始；按键更新
+ * 两个出口 N6、A2 的后继节点，DMA 读到新出口时才开始执行所请求的灯效。 */
 typedef enum
 {
   APP_MODE_NORMAL = 0, /**< 正常呼吸灯环：N1 -> ... -> N6。 */

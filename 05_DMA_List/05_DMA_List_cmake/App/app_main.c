@@ -12,32 +12,28 @@
 #include "mx_tim2.h"
 #include "stm32c5xx_ll_tim.h"
 
+/** 调试器观察应用状态的入口；复位清零后 desired_mode 的初值对应正常呼吸模式。 */
 volatile app_diagnostics_t g_app_diagnostics;
+/** 每次 EXTI 上升沿分别累计原始、接受和丢弃次数，便于实按 B1 时检查抖动。 */
 volatile bsp_button_diagnostics_t g_button_diagnostics;
 
 /**
  * @brief 在 EXTI13 中断中对 B1 按下边沿消抖，通过后提交正常环或报警环的切换请求。
  * @param[in] hexti HAL 传入的 EXTI13 句柄；本回调只绑定这一条线，无需再读取句柄。
- * @param[in] trigger HAL 报告的边沿标志；只有包含按下边沿时才重启 TIM6 消抖窗口。
+ * @param[in] trigger HAL 报告的边沿。此项目只在 EXTI13 启用上升沿，即 B1 按下方向。
  */
 static void button_trigger(hal_exti_handle_t *hexti, hal_exti_trigger_t trigger)
 {
-  /* 此回调只注册在 PC13 的 EXTI13。HAL 报告的边沿可以含多个标志，
-   * 只处理代表按下的一侧；释放不应把模式再切回去。 */
+  /* HAL 的回调签名包含句柄和边沿。PC13 及触发方向已在 mx_gpio_default_init() 选定。 */
   (void)hexti;
-  if (((uint32_t)trigger & HAL_EXTI_TRIGGER_RISING) == 0U)
-  {
-    return;
-  }
+  (void)trigger;
 
-  /* 先读 CEN，再重启计时。单脉冲到期会自动清 CEN，因此旧值为 0
-   * 表示之前没有计时或窗口已过：本次立即接受，不必等满 40 ms。
-   * 旧值为 1 则丢弃本次边沿，但仍从此刻再计 40 ms，避免连续抖动
-   * 刚好跨过第一个窗口又被当成第二次按下。这里不依赖 HAL_GetTick()。 */
+  /* CEN 是计数使能位，TIM6 数满 40 ms 后硬件自动清零。先读旧 CEN：
+   * 为 0 时接受当前按下，为 1 时丢弃这次抖动。两种情况下都重开窗口，
+   * 因此下一次有效按下要距最后一个上升沿至少 40 ms。TIM6 更新中断保持关闭。 */
   uint32_t debouncing = LL_TIM_IsEnabledCounter(TIM6);
   LL_TIM_DisableCounter(TIM6);
   LL_TIM_SetCounter(TIM6, 0U);
-  LL_TIM_ClearFlag_UPDATE(TIM6);
   LL_TIM_EnableCounter(TIM6);
   ++g_button_diagnostics.raw_edges;
   ++g_button_diagnostics.debounce_restarts;
@@ -66,7 +62,9 @@ static void button_trigger(hal_exti_handle_t *hexti, hal_exti_trigger_t trigger)
  */
 static void start_button(void)
 {
-  /* 先注册回调并清除旧挂起标志，最后允许新的按键边沿触发模式切换。 */
+  /* mx_gpio_default_init() 已选择 PC13、上升沿，并启用 NVIC 的 EXTI13 入口。
+   * 此处先登记要执行的函数，再清掉启动期间累积的边沿，最后放开 EXTI 线路的中断屏蔽。
+   * 从此 PC13 的有效边沿经 EXTI13_IRQHandler() → HAL_EXTI_IRQHandler() 到达 button_trigger()。 */
   hal_exti_handle_t *hexti = mx_gpio_default_exti13_gethandle();
   app_check_status(HAL_EXTI_RegisterTriggerCallback(hexti, button_trigger), APP_FAULT_BUTTON_START);
   HAL_EXTI_ClearPending(hexti, HAL_EXTI_TRIGGER_RISING_FALLING);
@@ -99,8 +97,8 @@ _Noreturn void app_run(void)
   HAL_SuspendTick();
   SCB->ICSR = SCB_ICSR_PENDSTCLR_Msk;
 
-  /* WFI 让内核等待中断，不是整片进入 Stop 模式。稳态下 PWM、串口日志
-   * 都由链表自行驱动；按键中断处理完回到这里，CPU 不轮询 DMA 节点。 */
+  /* DSB 等待先前的显式内存访问完成；WFI 让内核睡到下一个中断。
+   * 外设时钟继续工作，TIM2、USART2 和 DMA 可在这段时间独立推进链表。 */
   for (;;)
   {
     __DSB();

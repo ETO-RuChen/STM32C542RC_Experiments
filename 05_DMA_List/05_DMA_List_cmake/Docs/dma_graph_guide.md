@@ -139,7 +139,7 @@ USART2 每准备好发送下一个字节，就发出 TX DMA 请求，DMA 依次�
 例如 `N2`：
 
 ```text
-源地址       = pwm_waveform_up().samples
+源地址       = fade_up 数组的首地址
 目的地址     = TIM2->CCR1
 请求源       = TIM2_UPD
 源地址递增   = 是
@@ -218,20 +218,11 @@ STM32C5 的链表跳转地址由两部分组成：
 完整节点地址 = CLBAR 高地址部分 + CLLR.LA 低地址偏移
 ```
 
-`CLBAR` 提供高 16 位，当前节点的 `CLLR.LA` 提供低地址部分。因此本例在
-构图前检查：
-
-```c
-((first & DMA_CLBAR_LBA) == (last & DMA_CLBAR_LBA))
-```
-
-这个检查保证整个 `nodes[]` 数组没有跨越不同的 64 KB 窗口。
-
-此外还要满足：
-
-- 首地址 4 字节对齐；
-- 节点位于 DMA 可访问的 SRAM；
-- 最后一个字节没有越过本工程允许的 SRAM1 范围。
+`CLBAR` 提供高 16 位，当前节点的 `CLLR.LA` 提供低地址部分。STM32C542RC 的
+SRAM1 和 SRAM2 各有 32 KiB，合起来恰好占据 `0x20000000` 至 `0x2000FFFF`
+这一个窗口。`dma_graph_build()` 检查 `nodes[]` 首地址按 4 字节对齐，并检查整个
+数组都落在 `SRAM1_BASE` 至 `SRAM2_BASE + SRAM2_SIZE`（不含上界）之间。
+因此全部节点共享同一个高地址，DMA 可以用各自的低地址找到下一节点。
 
 如果这些条件不满足，CPU 看到的数组地址可能是正确的，但 DMA 根据
 `CLBAR + CLLR.LA` 重建出来的地址会错误，常见结果是 ULE 或 DTE。
@@ -252,14 +243,15 @@ CLLR
 ```
 
 `LL_DMA_UPDATE_ALL` 是 `UT1 | UT2 | UB1 | USA | UDA | ULL` 的组合。
-本工程构造分支时使用：
+`HAL_Q_SetCircularLinkQ_Head()` 建好两个环时，N6 和 A2 的 CLLR 已经分别指向
+N1、A1，并包含加载后继节点的更新位。应用保存这两个现成的链接字：
 
 ```c
 branch_words[APP_MODE_NORMAL] =
-    LL_DMA_UPDATE_ALL | ((uint32_t)&nodes[N1] & DMA_CLLR_LA);
+    nodes[N6].regs[LL_DMA_NODE_CLLR_REG_OFFSET];
 
 branch_words[APP_MODE_ALARM] =
-    LL_DMA_UPDATE_ALL | ((uint32_t)&nodes[A1] & DMA_CLLR_LA);
+    nodes[A2].regs[LL_DMA_NODE_CLLR_REG_OFFSET];
 ```
 
 这意味着从 N6 或 A2 跳转时，不仅会找到 N1/A1，还会把目标节点的完整
@@ -294,12 +286,11 @@ branch_words[APP_MODE_ALARM] =
 这表示正常的传输完成不需要 CPU 逐节点处理。错误中断仍然通过：
 
 ```c
-LL_DMA_EnableIT_DTE(LPDMA1_CH0);
-LL_DMA_EnableIT_ULE(LPDMA1_CH0);
-LL_DMA_EnableIT_USE(LPDMA1_CH0);
+LL_DMA_EnableIT(HAL_DMA_GetLLInstance(graph_dma),
+                LL_DMA_IT_DTE | LL_DMA_IT_ULE | LL_DMA_IT_USE);
 ```
 
-单独打开。
+单独打开。这里通过 `graph_dma` 取得与 TIM2 更新请求绑定的实际通道，同时启用数据传输错误、取链错误和配置错误三类中断。
 
 ## 9. 运行时改链
 
