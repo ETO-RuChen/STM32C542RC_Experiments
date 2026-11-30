@@ -24,6 +24,8 @@
  */
 int main(void)
 {
+  /* mx_system_init() 的定义在 generated/hal/mx_system.c。调试启动问题时可从这里
+   * 单步进入各外设的初始化；只想跟随灯效逻辑时，从下面的 app_run() 继续读。 */
   system_status_t system_status = mx_system_init();
   if (system_status != SYSTEM_OK)
   {

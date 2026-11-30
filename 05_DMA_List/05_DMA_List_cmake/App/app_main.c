@@ -28,9 +28,9 @@ static void button_trigger(hal_exti_handle_t *hexti, hal_exti_trigger_t trigger)
   (void)hexti;
   (void)trigger;
 
-  /* CEN 是计数使能位，TIM6 数满 40 ms 后硬件自动清零。先读旧 CEN：
-   * 为 0 时接受当前按下，为 1 时丢弃这次抖动。两种情况下都重开窗口，
-   * 因此下一次有效按下要距最后一个上升沿至少 40 ms。TIM6 更新中断保持关闭。 */
+  /* TIM6 用单脉冲模式计时，数满 40 ms 后硬件自动把计数使能位 CEN 清零。
+   * 先记下边沿到来时的 CEN，再停表、把 CNT 归零并开表。归零是为了让最近一次
+   * 边沿重新获得完整的 40 ms；若等到开表之后才读 CEN，每次都会读到 1。 */
   uint32_t debouncing = LL_TIM_IsEnabledCounter(TIM6);
   LL_TIM_DisableCounter(TIM6);
   LL_TIM_SetCounter(TIM6, 0U);
@@ -40,13 +40,15 @@ static void button_trigger(hal_exti_handle_t *hexti, hal_exti_trigger_t trigger)
 
   if (debouncing != 0U)
   {
+    /* 假设在 0 ms 接受了按下，5 ms 又收到一次触点抖动。旧 CEN 仍为 1，
+     * 这次只累计丢弃数；上面已经从 5 ms 重新计时，约到 45 ms 才能接受下一次。 */
     ++g_button_diagnostics.rejected_edges;
     return;
   }
 
   ++g_button_diagnostics.accepted_events;
-  /* 中断里只提交两个 SRAM 后继链接字，不停止 DMA。desired_mode 记录
-   * 最近一次成功请求；灯效实际改变要等 DMA 走到当前环的出口。 */
+  /* 按键按“上一次请求的目标”翻转。比如渐亮时按 B1，下面先记下报警请求，DMA
+   * 仍可继续当前正常节点。等它按新出口进入 A1，串口才会出现 [ALARM] Active。 */
   app_mode_t mode = (g_app_diagnostics.desired_mode == APP_MODE_NORMAL)
                     ? APP_MODE_ALARM : APP_MODE_NORMAL;
   if (!dma_graph_request_mode(mode))
@@ -77,8 +79,9 @@ static void start_button(void)
  */
 _Noreturn void app_run(void)
 {
-  /* DMA 按 TIM2 更新请求取样，不按 CPU 指令计时。若时钟、PSC 或 ARR
-   * 与设计不同，灯可能仍会亮，但用波形长度推算的秒数就不可信。 */
+  /* TIM2 从 0 数到 ARR，分频数是 PSC+1。默认 144 MHz / (143+1) / (999+1)
+   * 得 1 kHz，DMA 在波形节点每 1 ms 取一个样本，1000 个样本对应 1 s。
+   * 下面读取实际时钟和寄存器，与 app_config.h 中生成波形用的设计值逐项比较。 */
   g_app_diagnostics.tim_kernel_hz = HAL_TIM_GetClockFreq(mx_tim2_gethandle());
   if ((g_app_diagnostics.tim_kernel_hz != APP_TIM_KERNEL_HZ)
       || (TIM2->PSC != APP_PWM_PRESCALER)

@@ -31,20 +31,21 @@ _Static_assert(ALARM_SAMPLES > 0U && sizeof(alarm_flash) <= 65535U, "Invalid ala
 void pwm_waveform_init(void)
 {
   const uint32_t peak = APP_PWM_PERIOD_COUNTS - 1U;
-  /* N 个点之间只有 N-1 段，故用 sample/(N-1) 而不是 sample/N。
-   * 先乘再整除，从 0 逐步走到 peak；默认 ARR=999，首尾 CCR1 恰为 0 和 999。 */
+  /* N 个点之间只有 N-1 段。先乘峰值再整除，整数运算也能保留中间各档亮度。
+   * 默认 N=1000、peak=999，fade_up[500] = 500×999/999 = 500。等 N2 播到这一项，
+   * DMA 把 500 写入 CCR1，PWM 一个周期的 1000 个计数中有 500 个为高电平。 */
   for (uint32_t sample = 0; sample < FADE_UP_SAMPLES; ++sample)
   {
     fade_up[sample] = sample * peak / (FADE_UP_SAMPLES - 1U);
   }
-  /* 从同一峰值减去逐步增大的插值，最后一个样本正好回到 0。
-   * 渐暗使用自己的点数，所以它的时长可以与渐亮不同。 */
+  /* 渐暗把算出的增量从 peak 中扣除。按默认值，fade_down[0]=999、[500]=499、
+   * [999]=0。N4 顺序读取这张表就能渐暗；单独设置渐暗样本数可以改变这段时长。 */
   for (uint32_t sample = 0; sample < FADE_DOWN_SAMPLES; ++sample)
   {
     fade_down[sample] = peak - sample * peak / (FADE_DOWN_SAMPLES - 1U);
   }
-  /* 整除先得到半周期编号：0、2、4、6 这四段亮，1、3、5、7 这四段灭。
-   * 默认各段 75 个样本，因此 A2 本身约 600 ms，不包括 A1 的串口日志。 */
+  /* 默认每半周期 75 个样本。sample/75 在下标 0～74 都等于 0，75～149 都等于 1。
+   * 再对 2 取余，偶数段填峰值、奇数段填 0。A2 顺序读完 600 项，正好闪完四次。 */
   for (uint32_t sample = 0; sample < ALARM_SAMPLES; ++sample)
   {
     alarm_flash[sample] = ((sample / ALARM_HALF_SAMPLES) % 2U == 0U) ? peak : 0U;

@@ -48,8 +48,9 @@ _Noreturn void app_fault(app_fault_t fault, uint32_t detail)
  */
 _Noreturn void app_system_fault(uint32_t system_status)
 {
-  /* 生成的 mx_system_init 可能把多种外设失败都折叠成 SYSTEM_PERIPHERAL_ERROR。
-   * 总返回值仍保留；如果包装函数识别到了内层失败，就用更具体的类别停机。 */
+  /* 一次 DMA 初始化失败经过三层时，详细程度会逐步降低：HAL_DMA_Init 返回状态码，
+   * mx_tim2_init 返回 NULL，mx_system_init 返回 SYSTEM_PERIPHERAL_ERROR。下面先保留
+   * 最外层结果，再用包装函数提前记下的 DMA 类别和原始状态作为最终停机信息。 */
   g_app_diagnostics.system_status = system_status;
   if (g_app_diagnostics.init_fault != APP_FAULT_NONE)
   {
@@ -157,8 +158,9 @@ hal_status_t __wrap_HAL_DMA_SetConfigPeriphLinkedListCircularXfer(hal_dma_handle
  */
 void __wrap_HAL_DMA_IRQHandler(hal_dma_handle_t *hdma)
 {
-  /* 先捕获状态、地址和链接寄存器。真实 IRQ 处理函数随后清标志并可能进入不返回的
-   * graph_error() 故障回调，届时已无法从包装函数补读现场。 */
+  /* 在这里连读两个函数时要注意先后：第一步保存出错通道当时从哪里读、往哪里写、
+   * 接下来要取哪个节点；第二步交给 HAL 辨认并清理错误，再调用已注册的 graph_error()。
+   * 调试时可将 g_dma_graph 的寄存器快照与回调取得的 HAL 错误位图对照。 */
   dma_graph_capture_error(hdma);
   __real_HAL_DMA_IRQHandler(hdma);
 }
