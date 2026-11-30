@@ -27,10 +27,8 @@ extern "C" {
 /* Includes ------------------------------------------------------------------*/
 #include "mx_def.h"
 #include "stm32_hal.h"
-#include "mx_cortex_mpu.h"
 #include "mx_cortex_nvic.h"
 #include "mx_gpio_default.h"
-#include "mx_icache.h"
 #include "mx_rcc.h"
 #include "mx_tim2.h"
 #include "mx_tim6.h"
@@ -50,12 +48,6 @@ extern "C" {
 /* ########### Aliases to initialization functions ########### */
 
   /* *************************************************************
-    Cortex_MPU: No software label has been defined for this peripheral instance
-      in the STM32CubeMX2 configuration panel.
-      As a result, no aliases are generated for mx_cortex_mpu_init
-    ************************************************************* */
-
-  /* *************************************************************
     Cortex_NVIC: No software label has been defined for this peripheral instance
       in the STM32CubeMX2 configuration panel.
       As a result, no aliases are generated for mx_cortex_nvic_init
@@ -65,12 +57,6 @@ extern "C" {
     gpio_default: No software label has been defined for this peripheral instance
       in the STM32CubeMX2 configuration panel.
       As a result, no aliases are generated for mx_gpio_default_init
-    ************************************************************* */
-
-  /* *************************************************************
-    ICACHE: No software label has been defined for this peripheral instance
-      in the STM32CubeMX2 configuration panel.
-      As a result, no aliases are generated for mx_icache_init
     ************************************************************* */
 
   /* *************************************************************
@@ -102,12 +88,6 @@ extern "C" {
 /* ########### Aliases to De-Initialization functions ########### */
 
   /* *************************************************************
-    Cortex_MPU: No software label has been defined for this peripheral instance
-      in the STM32CubeMX2 configuration panel.
-      As a result, no aliases are generated for mx_cortex_mpu_deinit
-    ************************************************************* */
-
-  /* *************************************************************
     Cortex_NVIC: No software label has been defined for this peripheral instance
       in the STM32CubeMX2 configuration panel.
       As a result, no aliases are generated for mx_cortex_nvic_deinit
@@ -117,12 +97,6 @@ extern "C" {
     gpio_default: No software label has been defined for this peripheral instance
       in the STM32CubeMX2 configuration panel.
       As a result, no aliases are generated for mx_gpio_default_deinit
-    ************************************************************* */
-
-  /* *************************************************************
-    ICACHE: No software label has been defined for this peripheral instance
-      in the STM32CubeMX2 configuration panel.
-      As a result, no aliases are generated for mx_icache_deinit
     ************************************************************* */
 
   /* *************************************************************
@@ -151,12 +125,6 @@ extern "C" {
     gpio_default / EXTI13: No EXTI software label has been defined for this peripheral instance
       in the STM32CubeMX2 configuration panel.
       As a result, no aliases are generated for mx_gpio_default_exti13_gethandle
-    ************************************************************* */
-
-  /* *************************************************************
-    ICACHE: No software label has been defined for this peripheral instance
-      in the STM32CubeMX2 configuration panel.
-      As a result, no aliases are generated for mx_icache_gethandle
     ************************************************************* */
 
   /* *************************************************************

@@ -9,6 +9,8 @@
 - TIM2_CH1/PA5 输出 1 kHz PWM；USART2/PA2 通过 ST-LINK VCP 输出 115200 8N1 日志。
 - 稳态 CPU 执行 `WFI`；TIM6 单脉冲窗口完成 40 ms 按键消抖，不产生 TIM6 中断。
 
+CubeMX2 中的 MPU 和 ICACHE 均已停用。TIM2 更新事件驱动 DMA 取下一个亮度样点，USART2 的发送请求驱动 DMA 取下一个日志字节。
+
 ## 硬件链表
 
 ```text

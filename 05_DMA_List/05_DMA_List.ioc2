@@ -514,24 +514,9 @@
       "value": "SYSTICK",
       "originator": "395d88bc-014e-48d5-9dcd-7f84245f8d1f"
     },
-    "HAL_CORTEX_CORE_ENABLED": {
-      "name": "HAL_CORTEX_CORE_ENABLED",
-      "value": true,
-      "originator": "3cf2faef-fe1b-48f2-ae0b-e87d519fdb9a"
-    },
     "HAL_CORTEX_PROJECT_USE_HAL": {
       "name": "HAL_CORTEX_PROJECT_USE_HAL",
-      "value": 4,
-      "originator": "sw-config-semaphore"
-    },
-    "HAL_ICACHE_CORE_ENABLED": {
-      "name": "HAL_ICACHE_CORE_ENABLED",
-      "value": true,
-      "originator": "c7c6a261-c84a-463d-8464-f7508a996b8e"
-    },
-    "HAL_ICACHE_PROJECT_USE_HAL": {
-      "name": "HAL_ICACHE_PROJECT_USE_HAL",
-      "value": 1,
+      "value": 3,
       "originator": "sw-config-semaphore"
     },
     "HAL_RCC_PROJECT_USE_HAL": {
@@ -2173,14 +2158,6 @@ solution:
 "File: project/.settings/peripherals.store.json" = """
 {
   "configuration": {
-    "MPU": {
-      "driverId": "STMicroelectronics::Device:STM32CubeMX2 Config:CORTEX MPU",
-      "driverConfigurationId": "3cf2faef-fe1b-48f2-ae0b-e87d519fdb9a"
-    },
-    "ICACHE": {
-      "driverId": "STMicroelectronics::Device:STM32CubeMX2 Config:ICACHE",
-      "driverConfigurationId": "c7c6a261-c84a-463d-8464-f7508a996b8e"
-    },
     "RCC": {
       "driverId": "STMicroelectronics::Device:STM32CubeMX2 Config:RCC",
       "driverConfigurationId": "3abcfa66-f75e-4b76-9bab-825aac4003f0"
@@ -2990,223 +2967,9 @@ solution:
           }
         }
       ],
-      "STMicroelectronics.stm32c5xx_hal_drivers.2.1.0$STMicroelectronics::Device:STM32CubeMX2 Config:CORTEX MPU@2.1.0#HAL CORE Init and CORTEX": [
-        {
-          "index": 1,
-          "instanceId": "3cf2faef-fe1b-48f2-ae0b-e87d519fdb9a",
-          "name": "MyCORTEX_MPU_1",
-          "entity": "peripheral.cortex_mpu",
-          "settings": {
-            "parameters": {
-              "info": {
-                "labels": [],
-                "layer": "HAL",
-                "init_type": "called",
-                "note": "MPU default configuration:\\n\\nBecause the instruction cache is enabled, the MPU must be enabled with the OTP/RO data area defined as a non-cacheable read-only region (0x08FF FE00-0x08FF FFFF range cover the full area) if the region is effectively used"
-              },
-              "basic": {
-                "mpu_enabled": true,
-                "default_map_enabled": true,
-                "during_hardfault": false,
-                "enable_mem_management_fault": true
-              },
-              "additional": {
-                "attributes": [
-                  {
-                    "_foreignKey": "ATTR_0",
-                    "memory_type": "NORMAL",
-                    "write_policy": "NCACHEABLE"
-                  },
-                  {
-                    "_foreignKey": "ATTR_1",
-                    "memory_type": "DEVICE",
-                    "device_attribute": "NGNRNE"
-                  },
-                  {
-                    "_foreignKey": "ATTR_2",
-                    "memory_type": "DEVICE",
-                    "device_attribute": "NGNRNE"
-                  },
-                  {
-                    "_foreignKey": "ATTR_3",
-                    "memory_type": "DEVICE",
-                    "device_attribute": "NGNRNE"
-                  },
-                  {
-                    "_foreignKey": "ATTR_4",
-                    "memory_type": "DEVICE",
-                    "device_attribute": "NGNRNE"
-                  },
-                  {
-                    "_foreignKey": "ATTR_5",
-                    "memory_type": "DEVICE",
-                    "device_attribute": "NGNRNE"
-                  },
-                  {
-                    "_foreignKey": "ATTR_6",
-                    "memory_type": "DEVICE",
-                    "device_attribute": "NGNRNE"
-                  },
-                  {
-                    "_foreignKey": "ATTR_7",
-                    "memory_type": "DEVICE",
-                    "device_attribute": "NGNRNE"
-                  }
-                ],
-                "regions": [
-                  {
-                    "_foreignKey": "REGION_0",
-                    "access_permission": "ALL_RO",
-                    "attribute_number": 0,
-                    "base_address": 150986752,
-                    "instruction_access": false,
-                    "limit_address": 150994943,
-                    "use_region": true
-                  },
-                  {
-                    "_foreignKey": "REGION_1",
-                    "access_permission": "ONLY_PRIV_RW",
-                    "attribute_number": 0,
-                    "base_address": 0,
-                    "instruction_access": true,
-                    "limit_address": 31,
-                    "use_region": false
-                  },
-                  {
-                    "_foreignKey": "REGION_2",
-                    "access_permission": "ONLY_PRIV_RW",
-                    "attribute_number": 0,
-                    "base_address": 0,
-                    "instruction_access": true,
-                    "limit_address": 31,
-                    "use_region": false
-                  },
-                  {
-                    "_foreignKey": "REGION_3",
-                    "access_permission": "ONLY_PRIV_RW",
-                    "attribute_number": 0,
-                    "base_address": 0,
-                    "instruction_access": true,
-                    "limit_address": 31,
-                    "use_region": false
-                  },
-                  {
-                    "_foreignKey": "REGION_4",
-                    "access_permission": "ONLY_PRIV_RW",
-                    "attribute_number": 0,
-                    "base_address": 0,
-                    "instruction_access": true,
-                    "limit_address": 31,
-                    "use_region": false
-                  },
-                  {
-                    "_foreignKey": "REGION_5",
-                    "access_permission": "ONLY_PRIV_RW",
-                    "attribute_number": 0,
-                    "base_address": 0,
-                    "instruction_access": true,
-                    "limit_address": 31,
-                    "use_region": false
-                  },
-                  {
-                    "_foreignKey": "REGION_6",
-                    "access_permission": "ONLY_PRIV_RW",
-                    "attribute_number": 0,
-                    "base_address": 0,
-                    "instruction_access": true,
-                    "limit_address": 31,
-                    "use_region": false
-                  },
-                  {
-                    "_foreignKey": "REGION_7",
-                    "access_permission": "ONLY_PRIV_RW",
-                    "attribute_number": 0,
-                    "base_address": 0,
-                    "instruction_access": true,
-                    "limit_address": 31,
-                    "use_region": false
-                  }
-                ]
-              }
-            }
-          }
-        }
-      ],
-      "STMicroelectronics.stm32c5xx_hal_drivers.2.1.0$STMicroelectronics::Device:STM32CubeMX2 Config:ICACHE@2.1.0#HAL CORE Init and ICACHE": [
-        {
-          "index": 2,
-          "instanceId": "c7c6a261-c84a-463d-8464-f7508a996b8e",
-          "name": "MyICACHE_1",
-          "entity": "peripheral.icache",
-          "settings": {
-            "parameters": {
-              "info": {
-                "labels": [],
-                "layer": "HAL",
-                "init_type": "called"
-              },
-              "basic": {
-                "associativity_mode": "2WAYS"
-              },
-              "additional": {
-                "remap_regions": [
-                  {
-                    "_foreignKey": "REGION_0",
-                    "base_address": 0,
-                    "master_port": 1,
-                    "output_burst": "WRAP",
-                    "remap_address": 0,
-                    "size": 2,
-                    "use_region": false
-                  },
-                  {
-                    "_foreignKey": "REGION_1",
-                    "base_address": 0,
-                    "master_port": 1,
-                    "output_burst": "WRAP",
-                    "remap_address": 0,
-                    "size": 2,
-                    "use_region": false
-                  },
-                  {
-                    "_foreignKey": "REGION_2",
-                    "base_address": 0,
-                    "master_port": 1,
-                    "output_burst": "WRAP",
-                    "remap_address": 0,
-                    "size": 2,
-                    "use_region": false
-                  },
-                  {
-                    "_foreignKey": "REGION_3",
-                    "base_address": 0,
-                    "master_port": 1,
-                    "output_burst": "WRAP",
-                    "remap_address": 0,
-                    "size": 2,
-                    "use_region": false
-                  }
-                ],
-                "monitors": {
-                  "hit_monitor": false,
-                  "miss_monitor": false
-                }
-              },
-              "system": {
-                "nvic": {
-                  "enable_interruption": false,
-                  "chose_error_interrupt": {
-                    "cache_error": false
-                  }
-                }
-              }
-            }
-          }
-        }
-      ],
       "STMicroelectronics.stm32c5xx_hal_drivers.2.1.0$STMicroelectronics::Device:STM32CubeMX2 Config:RCC@2.1.0#HAL CORE Init GPIO and RCC": [
         {
-          "index": 3,
+          "index": 1,
           "instanceId": "3abcfa66-f75e-4b76-9bab-825aac4003f0",
           "name": "MyRCC_1",
           "entity": "peripheral.rcc",
@@ -3298,7 +3061,7 @@ solution:
       ],
       "STMicroelectronics.stm32c5xx_hal_drivers.2.1.0$STMicroelectronics::Device:STM32CubeMX2 Config:CORTEX NVIC@2.1.0#HAL CORE Init and CORTEX": [
         {
-          "index": 4,
+          "index": 2,
           "instanceId": "1cad7934-9f6b-4715-9bda-53f3517ecfa3",
           "name": "MyCORTEX_NVIC_1",
           "entity": "peripheral.cortex_nvic",
@@ -3325,28 +3088,18 @@ solution:
       ],
       "STMicroelectronics.stm32c5xx_hal_drivers.2.1.0$STMicroelectronics::Device:STM32CubeMX2 Config:System@2.1.0#HAL System Init": [
         {
-          "index": 5,
+          "index": 3,
           "instanceId": "6f58ce28-8441-4f39-87bb-c8f9d93b4f61",
           "name": "MySystem_1",
           "entity": "globalProjectComponent",
           "settings": {
             "parameters": {
               "system_configuration": {
-                "icache_enable": true,
+                "icache_enable": false,
                 "rcc_rst": false,
                 "use_vdd_value": false
               },
               "generated_function_calls_not_ranked": [
-                {
-                  "_foreignKey": "MPU",
-                  "callable": true,
-                  "generated": true,
-                  "hw_instance": "MPU",
-                  "layer": "HAL",
-                  "mode": "",
-                  "name": "mx_cortex_mpu_init",
-                  "peripheral": "CORTEX MPU"
-                },
                 {
                   "_foreignKey": "NVIC",
                   "callable": true,
@@ -3356,16 +3109,6 @@ solution:
                   "mode": "",
                   "name": "mx_cortex_nvic_init",
                   "peripheral": "CORTEX NVIC"
-                },
-                {
-                  "_foreignKey": "ICACHE",
-                  "callable": true,
-                  "generated": true,
-                  "hw_instance": "ICACHE",
-                  "layer": "HAL",
-                  "mode": "",
-                  "name": "mx_icache_init",
-                  "peripheral": "ICACHE"
                 },
                 {
                   "_foreignKey": "RCC",
@@ -3439,7 +3182,7 @@ solution:
       ],
       "STMicroelectronics.syscalls.2.0.0$STMicroelectronics::Utility:STM32CubeMX2 Config:syscalls@1.0.0#Syscalls Config": [
         {
-          "index": 6,
+          "index": 4,
           "instanceId": "6c2053fc-9c77-420a-8521-4b354f534237",
           "name": "Mysyscalls_1",
           "entity": "unknown",
@@ -3462,7 +3205,7 @@ solution:
       ],
       "STMicroelectronics.stm32c5xx_hal_drivers.2.1.0$STMicroelectronics::Device:STM32CubeMX2 Config:GPIO@2.1.0#HAL GPIO Init": [
         {
-          "index": 7,
+          "index": 5,
           "instanceId": "4ba81c81-846a-4f7b-883b-ff96d750c21e",
           "entity": "gpio.groups",
           "settings": {
@@ -3502,7 +3245,7 @@ solution:
       ],
       "STMicroelectronics.stm32c5xx_hal_drivers.2.1.0$STMicroelectronics::Device:STM32CubeMX2 Config:UART@2.1.0#HAL CORE GPIO DMA Init and UART": [
         {
-          "index": 8,
+          "index": 6,
           "instanceId": "6fa45970-aaf8-4e08-8895-fb2705e71560",
           "entity": "peripheral.usart",
           "settings": {
@@ -3571,7 +3314,7 @@ solution:
       ],
       "STMicroelectronics.stm32c5xx_hal_drivers.2.1.0$STMicroelectronics::Device:STM32CubeMX2 Config:TIM@2.1.0#HAL CORE GPIO DMA Init and TIM": [
         {
-          "index": 9,
+          "index": 7,
           "instanceId": "06a2d4f6-a50a-4218-9b35-4ff00a3a15fe",
           "entity": "peripheral.tim",
           "settings": {
@@ -3806,7 +3549,7 @@ solution:
           }
         },
         {
-          "index": 11,
+          "index": 9,
           "instanceId": "4d928302-7381-4f16-9ca6-1d60c337db33",
           "entity": "peripheral.tim",
           "settings": {
@@ -3861,7 +3604,7 @@ solution:
       ],
       "STMicroelectronics.basic_stdio.2.0.0$STMicroelectronics::Utility:STM32CubeMX2 Config:Basic stdio@1.0.0#Basic stdio Config": [
         {
-          "index": 10,
+          "index": 8,
           "instanceId": "dde9a95d-4262-4687-9252-ec8179b1f21e",
           "entity": "unknown",
           "settings": {

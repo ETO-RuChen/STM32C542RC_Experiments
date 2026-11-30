@@ -37,14 +37,6 @@ system_status_t mx_system_init(void)
   }
 
   /*
-    CORTEX MPU initialization in case of isolation is not activated
-  */
-  if (mx_cortex_mpu_init() != SYSTEM_OK)
-  {
-    return SYSTEM_RESOURCES_ISOLATION_ERROR;
-  }
-
-  /*
     startup system section
   */
   if (HAL_Init() != HAL_OK)
@@ -58,20 +50,6 @@ system_status_t mx_system_init(void)
   if (mx_cortex_nvic_init() != SYSTEM_OK)
   {
     return SYSTEM_INTERRUPTS_ERROR;
-  }
-
-  /*
-    ICACHE section
-  */
-  if (mx_icache_init() == NULL)
-  {
-    return SYSTEM_STARTUP_ERROR;
-  }
-
-  /* ICACHE automatically started at startup */
-  if (HAL_ICACHE_Start(mx_icache_gethandle(), HAL_ICACHE_IT_NONE) != HAL_OK)
-  {
-    return SYSTEM_STARTUP_ERROR;
   }
 
   /*
